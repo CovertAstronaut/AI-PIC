@@ -1,0 +1,18 @@
+﻿# secrets & runtime state
+config.json
+history/
+__pycache__/
+*.pyc
+
+# pyinstaller build artifacts
+build/
+dist/
+*.spec
+
+# temp diagnostics
+_*.py
+_*.js
+_*.txt
+_*.out
+_*.err
+_*.log
