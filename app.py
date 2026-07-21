@@ -78,6 +78,14 @@ def edits_url_from(generations_url):
         return generations_url.replace("/generations", "/edits", 1)
     return generations_url
 
+def models_url_from(generations_url):
+    idx = generations_url.find("/v1")
+    if idx >= 0:
+        return generations_url[:idx] + "/v1/models"
+    if "/images/generations" in generations_url:
+        return generations_url.replace("/images/generations", "/models", 1)
+    return generations_url.rstrip("/") + "/models"
+
 
 def guess_mime(name):
     n = (name or "").lower()
@@ -165,6 +173,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json({"sizes": SIZES})
         elif path == "/api/status":
             self._send_json({"ok": True, "pil": HAS_PIL})
+        elif path == "/api/models":
+            self._handle_models()
         else:
             self.send_error(404)
 
@@ -206,6 +216,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 cfg[k] = payload[k]
         save_config(cfg)
         self._send_json({"ok": True, "config": cfg})
+
+    def _handle_models(self):
+        cfg = load_config()
+        if not cfg.get("api_key"):
+            self._send_json({"ok": False, "error": "未配置 API Key"}, 400)
+            return
+        url = models_url_from(cfg["api_url"])
+        headers = {"Authorization": "Bearer " + cfg["api_key"]}
+        try:
+            resp = requests.get(url, headers=headers, timeout=30)
+        except Exception as e:
+            self._send_json({"ok": False, "error": "请求模型列表失败: " + str(e)}, 502)
+            return
+        if resp.status_code != 200:
+            try:
+                err = resp.json()
+            except Exception:
+                err = resp.text[:500]
+            self._send_json({"ok": False, "status": resp.status_code, "error": err}, 502)
+            return
+        try:
+            data = resp.json()
+        except Exception:
+            self._send_json({"ok": False, "error": "返回非 JSON"}, 502)
+            return
+        ids = []
+        for m in data.get("data", []):
+            mid = m.get("id") if isinstance(m, dict) else None
+            if mid:
+                ids.append(mid)
+        self._send_json({"ok": True, "models": sorted(set(ids))})
 
     def _handle_pick_folder(self):
         item = (threading.Event(), {})
@@ -375,7 +416,7 @@ def main():
     url = "http://127.0.0.1:%d/" % port
     cfg = load_config()
     print("=" * 48)
-    print("gpt-image-2 中转工具 已启动")
+    print("生图工具 已启动")
     print("地址: " + url)
     print("配置: " + CONFIG_PATH)
     print("历史: " + str(cfg.get("output_dir")))

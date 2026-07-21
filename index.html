@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>gpt-image-2 中转工具</title>
+<title>生图工具</title>
 <style>
 :root{
   --bg:#0f1115; --card:#1a1d24; --card2:#22262f; --border:#2d323d; --txt:#e6e8eb;
@@ -68,13 +68,14 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
 .slider{width:100%}
 .gear{font-size:18px}
 @media(max-width:640px){.grid8{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}
+
 </style>
 </head>
 <body>
 <div class="wrap">
   <div class="header">
     <div>
-      <h1>gpt-image-2 中转工具</h1>
+      <h1>生图工具</h1>
       <div class="sub" id="modeSub">文生图模式</div>
     </div>
     <button class="icon-btn" id="gearBtn" title="API 配置"><span class="gear">⚙</span></button>
@@ -111,12 +112,17 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
 
   <div class="card">
     <label>Model</label>
-    <input list="modelList" type="text" id="model" placeholder="gpt-image-2-ssvip">
-    <datalist id="modelList">
-      <option value="gpt-image-2-ssvip">
-      <option value="gpt-image-2">
-      <option value="gpt-image-2-03">
-    </datalist>
+    <div class="row" style="align-items:flex-end">
+      <div style="flex:1">
+        <select id="model"><option value="gpt-image-2-ssvip">gpt-image-2-ssvip</option></select>
+      </div>
+      <button class="btn" id="refreshModelsBtn" type="button">刷新模型</button>
+    </div>
+    <div id="modelCustomWrap" class="collapsed" style="margin-top:8px">
+      <label>自定义模型名</label>
+      <input type="text" id="modelCustom" placeholder="手动输入模型 ID">
+    </div>
+    <div class="hint" id="modelHint"></div>
 
     <label style="margin-top:12px">Prompt</label>
     <textarea id="prompt" maxlength="32000" placeholder="描述你想生成的图像..."></textarea>
@@ -130,9 +136,9 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
   </div>
 
   <div class="card">
-    <label>参考图上传（有图自动切换为图生图，支持多张）</label>
+    <label>参考图上传（有图自动切换为图生图，支持多张，可 Ctrl+V 粘贴）</label>
     <div class="dropzone" id="refDrop">
-      拖拽图片到此处 / 点击选择 / 下方填 URL 添加
+      拖拽图片到此处 / 点击选择 / 下方填 URL / 可按 Ctrl+V 粘贴剪贴板图片
       <input type="file" id="refFile" accept="image/png,image/jpeg,image/webp" multiple style="display:none">
     </div>
     <div class="row" style="margin-top:8px">
@@ -154,7 +160,14 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
   <div class="card">
     <label>Size</label>
     <div class="grid8 seg" id="sizeGroup"></div>
-    <div class="hint">约束：最大边 ≤3840px、宽高为 16 倍数、长宽比 ≤3:1；&gt;2560×1440 为 experimental</div>
+    <div id="sizeCustomWrap" class="collapsed" style="margin-top:8px">
+      <div class="row">
+        <div><label>宽 (px)</label><input type="number" id="sizeW" value="1024" min="16" step="16" style="width:120px"></div>
+        <div><label>高 (px)</label><input type="number" id="sizeH" value="1024" min="16" step="16" style="width:120px"></div>
+      </div>
+      <div class="hint" id="sizeHint"></div>
+    </div>
+    <div class="hint">约束（gpt-image 系）：最大边 ≤3840px、宽高为 16 倍数、长宽比 ≤3:1；&gt;2560×1440 为 experimental</div>
 
     <div class="two" style="margin-top:12px">
       <div>
@@ -190,6 +203,7 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
         <option value="low">low</option>
       </select>
     </div>
+    <div class="hint" id="paramHint"></div>
   </div>
 
   <div class="row" style="margin-bottom:12px">
@@ -206,15 +220,15 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
 </div>
 
 <div class="overlay" id="overlay"><img id="overlayImg" src=""></div>
-
 <script>
-const SIZES=[["auto","Auto"],["1024x1024","1:1 1024"],["1536x1024","横 1536"],["1024x1536","竖 1536"],["2048x2048","2K 1:1"],["2048x1152","2K 16:9"],["3840x2160","4K 16:9"],["2160x3840","4K 9:16"]];
+const SIZES=[["auto","Auto"],["1024x1024","1:1 1024"],["1536x1024","横 1536"],["1024x1536","竖 1536"],["2048x2048","2K 1:1"],["2048x1152","2K 16:9"],["3840x2160","4K 16:9"],["2160x3840","4K 9:16"],["custom","自定义"]];
 const FMTS=[["png","PNG"],["jpeg","JPEG"],["webp","WEBP"]];
 const QUALS=[["auto","Auto"],["high","High"],["medium","Medium"],["low","Low"]];
+const DEFAULT_MODEL="gpt-image-2-ssvip";
 let refImages=[], maskImage=null, generating=false, lastBody=null;
 
-function val(id){return document.getElementById(id).value}
-function setVal(id,v){document.getElementById(id).value=v||""}
+function val(id){const el=document.getElementById(id);return el?el.value:""}
+function setVal(id,v){const el=document.getElementById(id);if(el)el.value=v||""}
 function radioGroup(containerId,items,name,def,onChange){
   const c=document.getElementById(containerId);
   c.innerHTML="";
@@ -223,18 +237,61 @@ function radioGroup(containerId,items,name,def,onChange){
     l.innerHTML=`<input type="radio" name="${name}" value="${v}"><span>${label}</span>`;
     c.appendChild(l);
     if(v===def) l.querySelector("input").checked=true;
-    l.querySelector("input").addEventListener("change",()=>{onChange&&onChange();updatePreview();});
+    l.querySelector("input").addEventListener("change",()=>{onChange&&onChange();updatePreview()});
   });
 }
 function selected(name){const el=document.querySelector(`input[name="${name}"]:checked`);return el?el.value:null}
+
+function currentModel(){
+  const m=val("model");
+  if(m==="__custom__") return (val("modelCustom")||"").trim()||DEFAULT_MODEL;
+  return m||DEFAULT_MODEL;
+}
+function isGptImage(m){return (m||"").toLowerCase().indexOf("gpt-image")===0}
+function customSizeStr(){return (parseInt(val("sizeW"))||0)+"x"+(parseInt(val("sizeH"))||0)}
+function validateCustomSize(){
+  const w=parseInt(val("sizeW"))||0, h=parseInt(val("sizeH"))||0;
+  const hint=document.getElementById("sizeHint");
+  const m=currentModel();
+  let problems=[];
+  if(w<=0||h<=0) problems.push("宽高需为正整数");
+  if(isGptImage(m)){
+    if(w%16!==0||h%16!==0) problems.push("宽高需为 16 的倍数");
+    if(w>3840||h>3840) problems.push("最大边 ≤3840");
+    if(Math.max(w,h)/Math.min(w,h)>3) problems.push("长宽比 ≤3:1");
+    if(w*h<655360) problems.push("像素过小（需 ≥655360）");
+    if(w*h>8294400) problems.push("像素过大（需 ≤8294400）");
+  }else{
+    if(w<16||h<16) problems.push("宽高需 ≥16");
+    if(w*h>8294400) problems.push("像素过大（需 ≤8294400）");
+  }
+  if(problems.length){hint.textContent="⚠ "+problems.join("；");hint.style.color="var(--err)"}
+  else{hint.textContent="✓ 尺寸可用"+(isGptImage(m)&&Math.max(w,h)>2560?"（experimental）":"");hint.style.color="var(--ok)"}
+  return problems.length===0;
+}
 function buildParams(){
-  const fmt=selected("fmt");
-  const p={model:val("model")||"gpt-image-2-ssvip",prompt:val("prompt"),n:parseInt(val("n"))||1,size:selected("size"),output_format:fmt,quality:selected("quality"),moderation:val("moderation")};
-  if(fmt!=="png") p.output_compression=parseInt(val("compression"));
+  const model=currentModel();
+  const gi=isGptImage(model);
+  const sz=selected("size");
+  let sizeVal = sz==="custom" ? customSizeStr() : sz;
+  if(!gi&&sizeVal==="auto") sizeVal="1024x1024";
+  const p={model,prompt:val("prompt"),n:parseInt(val("n"))||1,size:sizeVal};
+  if(gi){
+    const fmt=selected("fmt");
+    p.output_format=fmt;
+    p.quality=selected("quality");
+    p.moderation=val("moderation");
+    if(fmt!=="png") p.output_compression=parseInt(val("compression"));
+  }
   return p;
 }
 function getMode(){return refImages.length>0?"edits":"generations"}
 function updateModeSub(){document.getElementById("modeSub").textContent=refImages.length>0?"图生图模式（/images/edits）":"文生图模式（/images/generations）";const mc=document.getElementById("maskCard");if(refImages.length>0){mc.classList.remove("collapsed")}else{mc.classList.add("collapsed");maskImage=null;renderMask()}}
+function updateParamHint(){
+  const m=currentModel();
+  const hint=document.getElementById("paramHint");
+  hint.textContent = isGptImage(m) ? "" : "当前为非 gpt-image 模型，Quality/Format/Compression/Moderation 参数将被忽略（由 API 按模型能力判定）";
+}
 function updatePreview(){
   const p=buildParams(),mode=getMode();
   const obj={mode,endpoint:mode==="edits"?val("api_url").replace("/generations","/edits"):val("api_url"),body:p,images:refImages.length,mask:!!maskImage};
@@ -264,7 +321,7 @@ function renderMask(){
 function addFiles(files){
   [...files].forEach(f=>{
     const reader=new FileReader();
-    reader.onload=e=>{refImages.push({name:f.name,dataUrl:e.target.result});renderRef();updatePreview()};
+    reader.onload=e=>{refImages.push({name:f.name||"pasted.png",dataUrl:e.target.result});renderRef();updatePreview()};
     reader.readAsDataURL(f);
   });
 }
@@ -277,23 +334,114 @@ function addMaskFile(f){
 function setN(v){
   v=Math.max(1,Math.min(10,v));
   document.getElementById("n").value=v;
-  const m=val("model");
+  const m=currentModel();
   const warn=document.getElementById("nWarn");
   if(m.indexOf("-03")>=0&&v>1){warn.classList.remove("collapsed")}else{warn.classList.add("collapsed")}
   updatePreview();
 }
 
+function isImageModel(name){
+  const n=(name||"").toLowerCase();
+  if(n.includes("video")) return false;
+  if(n.includes("image")) return true;
+  if(n.includes("dall")) return true;
+  if(n.includes("flux")) return true;
+  if(n.includes("seedream")) return true;
+  if(n.includes("nano-banana")) return true;
+  if(n.includes("imagen")) return true;
+  if(n.includes("recraft")) return true;
+  if(n.includes("ideogram")) return true;
+  return false;
+}
+function familyOf(name){
+  const n=(name||"").toLowerCase();
+  if(n.indexOf("gpt-image")===0) return "gpt-image";
+  if(n.indexOf("qwen-image")===0) return "通义 qwen-image";
+  if(n.indexOf("doubao-seedream")===0) return "豆包 seedream";
+  if(n.includes("gemini")&&n.includes("image")) return "Google gemini（聊天接口，本端点不可用）";
+  if(n.includes("nano-banana")) return "nano-banana";
+  if(n.includes("imagen")) return "imagen";
+  if(n.includes("recraft")) return "recraft";
+  if(n.includes("wan")&&n.includes("image")) return "wan-image";
+  if(n.includes("z-image")) return "z-image";
+  if(n.includes("musesteamer")) return "musesteamer";
+  return "其他";
+}
+function populateModels(ids, prefer){
+  const sel=document.getElementById("model");
+  const want=prefer||currentModel()||DEFAULT_MODEL;
+  const img=ids.filter(isImageModel);
+  const groups={};
+  img.forEach(nm=>{const f=familyOf(nm);(groups[f]=groups[f]||[]).push(nm)});
+  const order=["gpt-image","通义 qwen-image","豆包 seedream","nano-banana","imagen","recraft","wan-image","z-image","musesteamer","Google gemini（聊天接口，本端点不可用）","其他"];
+  sel.innerHTML="";
+  let found=false;
+  order.forEach(f=>{
+    if(!groups[f]) return;
+    const og=document.createElement("optgroup");
+    og.label=f+" ("+groups[f].length+")";
+    groups[f].forEach(nm=>{
+      const o=document.createElement("option");
+      o.value=nm; o.textContent=nm;
+      if(nm===want) found=true;
+      og.appendChild(o);
+    });
+    sel.appendChild(og);
+  });
+  const co=document.createElement("option");
+  co.value="__custom__"; co.textContent="自定义...";
+  sel.appendChild(co);
+  if(found){sel.value=want}
+  else if(want&&want!==DEFAULT_MODEL){
+    sel.value="__custom__";
+    document.getElementById("modelCustomWrap").classList.remove("collapsed");
+    setVal("modelCustom",want);
+  }else{sel.value=DEFAULT_MODEL}
+  onModelChange();
+}
+function onModelChange(){
+  const m=val("model");
+  document.getElementById("modelCustomWrap").classList.toggle("collapsed", m!=="__custom__");
+  updateParamHint();
+  if(selected("size")==="custom") validateCustomSize();
+  setN(parseInt(val("n"))||1);
+  updatePreview();
+}
+async function fetchModels(silent, prefer){
+  const hint=document.getElementById("modelHint");
+  const btn=document.getElementById("refreshModelsBtn");
+  if(!val("api_key")){if(!silent)alert("请先在齿轮设置中填写 API Key");return}
+  hint.textContent="正在拉取模型列表...";hint.style.color="var(--muted)";
+  btn.disabled=true;btn.textContent="拉取中...";
+  try{
+    const r=await fetch("/api/models");
+    const d=await r.json();
+    if(d.ok&&d.models){
+      populateModels(d.models, prefer||currentModel());
+      const cnt=d.models.filter(isImageModel).length;
+      hint.textContent="已加载 "+cnt+" 个图像模型（API 共 "+d.models.length+" 个）";
+      hint.style.color="var(--ok)";
+    }else{
+      const emsg=typeof d.error==="string"?d.error:JSON.stringify(d.error);
+      hint.textContent="拉取失败："+emsg;hint.style.color="var(--err)";
+      if(!silent)alert("模型列表拉取失败："+emsg);
+    }
+  }catch(e){hint.textContent="网络错误: "+e.message;hint.style.color="var(--err)"}
+  finally{btn.disabled=false;btn.textContent="刷新模型"}
+}
+
 async function loadConfig(){
   const r=await fetch("/api/config");const c=await r.json();
   setVal("api_url",c.api_url);setVal("api_key",c.api_key);setVal("cfg_model",c.model);setVal("output_dir",c.output_dir);
-  if(!val("model"))setVal("model",c.model||"gpt-image-2-ssvip");
   updatePreview();
+  if(c.api_key){await fetchModels(true, c.model||DEFAULT_MODEL)}
+  else{populateModels([DEFAULT_MODEL],DEFAULT_MODEL)}
 }
 async function saveConfig(){
   const body={api_url:val("api_url"),api_key:val("api_key"),model:val("cfg_model"),output_dir:val("output_dir")};
   const r=await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   const d=await r.json();
-  if(d.ok){setVal("model",d.config.model);alert("已保存")}else{alert("保存失败")}
+  if(d.ok){alert("已保存，正在刷新模型列表...");fetchModels(false)}else{alert("保存失败")}
 }
 async function pickFolder(){
   const r=await fetch("/api/pick-folder",{method:"POST"});const d=await r.json();
@@ -306,7 +454,6 @@ function startTimer(){
   timerInt=setInterval(()=>{document.getElementById("elapsed").textContent=Math.floor((Date.now()-startT)/1000)},500);
 }
 function stopTimer(){if(timerInt){clearInterval(timerInt);timerInt=null}}
-
 function showError(msg,status){
   stopTimer();
   let text=msg;
@@ -328,10 +475,25 @@ function renderResults(images,elapsed){
   document.querySelectorAll("#resultArea .dl").forEach(el=>{el.onclick=()=>{const im=data[parseInt(el.dataset.i)];const a=document.createElement("a");a.href=im.dataUrl;a.download=im.filename;a.click()}});
 }
 
+function handlePaste(e){
+  const items=e.clipboardData&&e.clipboardData.items;
+  if(!items) return;
+  let added=0;
+  for(let i=0;i<items.length;i++){
+    const it=items[i];
+    if(it.type&&it.type.indexOf("image/")===0){
+      const f=it.getAsFile();
+      if(f){addFiles([f]);added++}
+    }
+  }
+  if(added){e.preventDefault()}
+}
+
 async function generate(){
   if(generating)return;
   if(!val("prompt").trim()){alert("请输入 Prompt");return}
   if(!val("api_key")){alert("请先在齿轮设置中填写 API Key");document.getElementById("configCard").classList.remove("collapsed");return}
+  if(selected("size")==="custom"&&!validateCustomSize()){alert("自定义尺寸不合法，请按提示修改");return}
   generating=true;document.getElementById("genBtn").disabled=true;document.getElementById("regenBtn").disabled=true;
   const params=buildParams();const mode=getMode();
   const body={mode,params,images:refImages.map(r=>r.dataUrl?{name:r.name,dataUrl:r.dataUrl}:{name:r.name,url:r.url}),mask:maskImage?{name:maskImage.name,dataUrl:maskImage.dataUrl}:null};
@@ -345,7 +507,11 @@ async function generate(){
 }
 
 window.addEventListener("DOMContentLoaded",()=>{
-  radioGroup("sizeGroup",SIZES,"size","auto");
+  radioGroup("sizeGroup",SIZES,"size","auto",()=>{
+    const isCustom=selected("size")==="custom";
+    document.getElementById("sizeCustomWrap").classList.toggle("collapsed",!isCustom);
+    if(isCustom) validateCustomSize();
+  });
   radioGroup("fmtGroup",FMTS,"fmt","png",()=>{
     const fmt=selected("fmt");document.getElementById("compWrap").classList.toggle("collapsed",fmt==="png");
   });
@@ -355,11 +521,16 @@ window.addEventListener("DOMContentLoaded",()=>{
   document.getElementById("gearBtn").onclick=()=>document.getElementById("configCard").classList.toggle("collapsed");
   document.getElementById("saveCfgBtn").onclick=saveConfig;
   document.getElementById("browseBtn").onclick=pickFolder;
+  document.getElementById("refreshModelsBtn").onclick=()=>fetchModels(false);
 
   const p=document.getElementById("prompt");
   p.addEventListener("input",()=>{document.getElementById("promptCount").textContent=p.value.length+" / 32000";updatePreview()});
   document.getElementById("clearPromptBtn").onclick=()=>{p.value="";document.getElementById("promptCount").textContent="0 / 32000";updatePreview()};
   document.getElementById("pasteBtn").onclick=async()=>{try{const t=await navigator.clipboard.readText();p.value+=t;document.getElementById("promptCount").textContent=p.value.length+" / 32000";updatePreview()}catch(e){p.focus();alert("剪贴板读取失败，请手动 Ctrl+V")}};
+
+  document.getElementById("model").addEventListener("change",onModelChange);
+  document.getElementById("modelCustom").addEventListener("input",()=>{updateParamHint();updatePreview()});
+  ["sizeW","sizeH"].forEach(id=>document.getElementById(id).addEventListener("input",()=>{validateCustomSize();updatePreview()}));
 
   const refDrop=document.getElementById("refDrop"),refFile=document.getElementById("refFile");
   refDrop.onclick=()=>refFile.click();
@@ -372,6 +543,7 @@ window.addEventListener("DOMContentLoaded",()=>{
     const name=u.split("?")[0].split("/").pop()||"image.png";
     refImages.push({name,url:u});renderRef();updatePreview();setVal("refUrl","");
   };
+  document.addEventListener("paste",handlePaste);
 
   const maskDrop=document.getElementById("maskDrop"),maskFile=document.getElementById("maskFile");
   maskDrop.onclick=()=>maskFile.click();
@@ -382,7 +554,6 @@ window.addEventListener("DOMContentLoaded",()=>{
 
   document.getElementById("nMinus").onclick=()=>setN(parseInt(val("n"))-1);
   document.getElementById("nPlus").onclick=()=>setN(parseInt(val("n"))+1);
-  document.getElementById("model").addEventListener("input",()=>setN(parseInt(val("n"))));
   document.getElementById("compression").addEventListener("input",e=>{document.getElementById("compVal").textContent=e.target.value;updatePreview()});
   document.getElementById("moderation").addEventListener("change",updatePreview);
 
@@ -391,7 +562,7 @@ window.addEventListener("DOMContentLoaded",()=>{
   document.getElementById("genBtn").onclick=generate;
   document.getElementById("regenBtn").onclick=generate;
 
-  setN(1);updateModeSub();updatePreview();
+  setN(1);updateModeSub();updateParamHint();updatePreview();
 });
 </script>
 </body>
