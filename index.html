@@ -158,8 +158,13 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
   </div>
 
   <div class="card">
-    <label>Size</label>
-    <div class="grid8 seg" id="sizeGroup"></div>
+    <label>清晰度</label>
+    <div class="seg" id="resolutionGroup"></div>
+    <div id="presetSizeWrap" style="margin-top:10px">
+      <label>画面比例</label>
+      <div class="seg" id="ratioGroup"></div>
+      <div class="hint" id="presetSizeHint"></div>
+    </div>
     <div id="sizeCustomWrap" class="collapsed" style="margin-top:8px">
       <div class="row">
         <div><label>宽 (px)</label><input type="number" id="sizeW" value="1024" min="16" step="16" style="width:120px"></div>
@@ -221,7 +226,13 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
 
 <div class="overlay" id="overlay"><img id="overlayImg" src=""></div>
 <script>
-const SIZES=[["auto","Auto"],["1024x1024","1:1 1024"],["1536x1024","横 1536"],["1024x1536","竖 1536"],["2048x2048","2K 1:1"],["2048x1152","2K 16:9"],["3840x2160","4K 16:9"],["2160x3840","4K 9:16"],["custom","自定义"]];
+const RESOLUTIONS=[["1k","1K"],["2k","2K"],["4k","4K"],["custom","自定义"]];
+const RATIOS=[["16:9","16:9"],["9:16","9:16"],["1:1","1:1"],["4:3","4:3"],["3:4","3:4"]];
+const SIZE_PRESETS={
+  "1k":{"16:9":"1024x576","9:16":"576x1024","1:1":"1024x1024","4:3":"1024x768","3:4":"768x1024"},
+  "2k":{"16:9":"2048x1152","9:16":"1152x2048","1:1":"2048x2048","4:3":"2048x1536","3:4":"1536x2048"},
+  "4k":{"16:9":"3840x2160","9:16":"2160x3840","1:1":"2880x2880","4:3":"3264x2448","3:4":"2448x3264"}
+};
 const FMTS=[["png","PNG"],["jpeg","JPEG"],["webp","WEBP"]];
 const QUALS=[["auto","Auto"],["high","High"],["medium","Medium"],["low","Low"]];
 const DEFAULT_MODEL="gpt-image-2-ssvip";
@@ -249,6 +260,23 @@ function currentModel(){
 }
 function isGptImage(m){return (m||"").toLowerCase().indexOf("gpt-image")===0}
 function customSizeStr(){return (parseInt(val("sizeW"))||0)+"x"+(parseInt(val("sizeH"))||0)}
+function presetSizeStr(){
+  const resolution=selected("resolution")||"1k", ratio=selected("ratio")||"1:1";
+  return (SIZE_PRESETS[resolution]&&SIZE_PRESETS[resolution][ratio])||"1024x1024";
+}
+function selectedSizeStr(){return selected("resolution")==="custom"?customSizeStr():presetSizeStr()}
+function updatePresetSizeHint(){
+  const hint=document.getElementById("presetSizeHint"), size=presetSizeStr().split("x");
+  const is4k=selected("resolution")==="4k";
+  hint.textContent="实际尺寸："+size[0]+" × "+size[1]+" px"+(is4k?"（API 安全上限内，experimental）":"");
+  hint.style.color=is4k?"var(--muted)":"var(--ok)";
+}
+function updateSizeUI(){
+  const isCustom=selected("resolution")==="custom";
+  document.getElementById("presetSizeWrap").classList.toggle("collapsed",isCustom);
+  document.getElementById("sizeCustomWrap").classList.toggle("collapsed",!isCustom);
+  if(isCustom) validateCustomSize(); else updatePresetSizeHint();
+}
 function validateCustomSize(){
   const w=parseInt(val("sizeW"))||0, h=parseInt(val("sizeH"))||0;
   const hint=document.getElementById("sizeHint");
@@ -272,9 +300,7 @@ function validateCustomSize(){
 function buildParams(){
   const model=currentModel();
   const gi=isGptImage(model);
-  const sz=selected("size");
-  let sizeVal = sz==="custom" ? customSizeStr() : sz;
-  if(!gi&&sizeVal==="auto") sizeVal="1024x1024";
+  const sizeVal=selectedSizeStr();
   const p={model,prompt:val("prompt"),n:parseInt(val("n"))||1,size:sizeVal};
   if(gi){
     const fmt=selected("fmt");
@@ -403,7 +429,7 @@ function onModelChange(){
   const m=val("model");
   document.getElementById("modelCustomWrap").classList.toggle("collapsed", m!=="__custom__");
   updateParamHint();
-  if(selected("size")==="custom") validateCustomSize();
+  if(selected("resolution")==="custom") validateCustomSize();
   setN(parseInt(val("n"))||1);
   updatePreview();
 }
@@ -493,7 +519,7 @@ async function generate(){
   if(generating)return;
   if(!val("prompt").trim()){alert("请输入 Prompt");return}
   if(!val("api_key")){alert("请先在齿轮设置中填写 API Key");document.getElementById("configCard").classList.remove("collapsed");return}
-  if(selected("size")==="custom"&&!validateCustomSize()){alert("自定义尺寸不合法，请按提示修改");return}
+  if(selected("resolution")==="custom"&&!validateCustomSize()){alert("自定义尺寸不合法，请按提示修改");return}
   generating=true;document.getElementById("genBtn").disabled=true;document.getElementById("regenBtn").disabled=true;
   const params=buildParams();const mode=getMode();
   const body={mode,params,images:refImages.map(r=>r.dataUrl?{name:r.name,dataUrl:r.dataUrl}:{name:r.name,url:r.url}),mask:maskImage?{name:maskImage.name,dataUrl:maskImage.dataUrl}:null};
@@ -507,11 +533,9 @@ async function generate(){
 }
 
 window.addEventListener("DOMContentLoaded",()=>{
-  radioGroup("sizeGroup",SIZES,"size","auto",()=>{
-    const isCustom=selected("size")==="custom";
-    document.getElementById("sizeCustomWrap").classList.toggle("collapsed",!isCustom);
-    if(isCustom) validateCustomSize();
-  });
+  radioGroup("resolutionGroup",RESOLUTIONS,"resolution","1k",updateSizeUI);
+  radioGroup("ratioGroup",RATIOS,"ratio","1:1",updateSizeUI);
+  updateSizeUI();
   radioGroup("fmtGroup",FMTS,"fmt","png",()=>{
     const fmt=selected("fmt");document.getElementById("compWrap").classList.toggle("collapsed",fmt==="png");
   });
