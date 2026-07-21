@@ -1,6 +1,7 @@
 ﻿# secrets & runtime state
 config.json
 history/
+history_data/
 __pycache__/
 *.pyc
 

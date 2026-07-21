@@ -8,12 +8,21 @@
 :root{
   --bg:#0f1115; --card:#1a1d24; --card2:#22262f; --border:#2d323d; --txt:#e6e8eb;
   --muted:#8b93a1; --accent:#4f8cff; --accent2:#3b6fd6; --ok:#3ecf8e; --err:#ff5c5c;
-  --radius:10px;
+  --pre:#0b0d12; --overlay:rgba(0,0,0,.72); --shadow:0 18px 48px rgba(0,0,0,.35);
+  --radius:10px; color-scheme:dark;
+}
+:root[data-theme="light"]{
+  --bg:#f4f6f8; --card:#ffffff; --card2:#f0f3f7; --border:#d7dde6; --txt:#20242b;
+  --muted:#687386; --accent:#3978e6; --accent2:#2f65c2; --ok:#168a5b; --err:#d83b3b;
+  --pre:#f6f8fa; --overlay:rgba(17,24,39,.48); --shadow:0 18px 48px rgba(31,41,55,.18);
+  color-scheme:light;
 }
 *{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt);font-size:14px;line-height:1.5}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--txt);font-size:14px;line-height:1.5;transition:background .18s,color .18s}
 .wrap{max-width:1000px;margin:0 auto;padding:16px}
 .header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.header-actions{display:flex;align-items:center;gap:8px}
+.theme-select{width:auto;min-width:92px;padding:7px 9px}
 .header h1{font-size:18px;margin:0;font-weight:600}
 .header .sub{color:var(--muted);font-size:12px;margin-top:2px}
 .btn{background:var(--card2);color:var(--txt);border:1px solid var(--border);padding:7px 14px;border-radius:8px;cursor:pointer;font-size:13px}
@@ -50,7 +59,7 @@ textarea{resize:vertical;min-height:90px}
 .collapse .arrow{transition:.2s}
 .collapse.open .arrow{transform:rotate(90deg)}
 .collapsed{display:none}
-pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:10px;overflow:auto;font-size:11px;max-height:240px;margin:0}
+pre{background:var(--pre);border:1px solid var(--border);border-radius:8px;padding:10px;overflow:auto;font-size:11px;max-height:240px;margin:0}
 .results{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
 .result{position:relative;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--card2)}
 .result img{width:100%;display:block;cursor:zoom-in}
@@ -61,13 +70,39 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
 .status.ok{background:rgba(62,207,142,.1);color:var(--ok);border:1px solid rgba(62,207,142,.3)}
 .spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:sp .7s linear infinite;vertical-align:middle}
 @keyframes sp{to{transform:rotate(360deg)}}
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;z-index:99;padding:30px;cursor:zoom-out}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;z-index:200;padding:30px;cursor:zoom-out}
 .overlay img{max-width:100%;max-height:100%}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .warn{font-size:11px;color:var(--err);margin-top:4px}
 .slider{width:100%}
 .gear{font-size:18px}
-@media(max-width:640px){.grid8{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}
+.history-backdrop{position:fixed;inset:0;background:var(--overlay);z-index:109;opacity:0;pointer-events:none;transition:opacity .2s}
+.history-backdrop.open{opacity:1;pointer-events:auto}
+.history-drawer{position:fixed;top:0;right:0;bottom:0;width:min(580px,96vw);background:var(--bg);border-left:1px solid var(--border);box-shadow:var(--shadow);z-index:110;transform:translateX(102%);transition:transform .22s;display:flex;flex-direction:column}
+.history-drawer.open{transform:translateX(0)}
+.history-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--border);background:var(--card)}
+.history-head h2{font-size:16px;margin:0}
+.history-body{padding:14px;overflow:auto;flex:1}
+.history-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.history-card{border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--card);cursor:pointer;transition:.15s}
+.history-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.history-card img,.history-placeholder{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:var(--card2)}
+.history-placeholder{display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.history-card-info{padding:8px}
+.history-prompt{font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:36px}
+.history-meta{font-size:11px;color:var(--muted);margin-top:5px}
+.history-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.history-detail-title{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.history-section{margin-top:14px}
+.history-section h3{font-size:12px;color:var(--muted);margin:0 0 6px}
+.prompt-box{white-space:pre-wrap;word-break:break-word;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;max-height:220px;overflow:auto}
+.meta-grid{display:grid;grid-template-columns:110px 1fr;gap:6px 10px;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px}
+.meta-grid .k{color:var(--muted)}
+.history-images{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
+.history-images img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;border:1px solid var(--border);cursor:zoom-in;background:var(--card2)}
+.history-empty{text-align:center;color:var(--muted);padding:50px 10px}
+.legacy-badge{display:inline-block;padding:2px 6px;border-radius:999px;background:var(--card2);color:var(--muted);font-size:10px}
+@media(max-width:640px){.grid8{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}.history-grid{grid-template-columns:1fr}.theme-select{min-width:78px}.header-actions{gap:5px}}
 
 </style>
 </head>
@@ -78,7 +113,15 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
       <h1>生图工具</h1>
       <div class="sub" id="modeSub">文生图模式</div>
     </div>
-    <button class="icon-btn" id="gearBtn" title="API 配置"><span class="gear">⚙</span></button>
+    <div class="header-actions">
+      <select id="themeSelect" class="theme-select" title="界面主题">
+        <option value="system">跟随系统</option>
+        <option value="light">日间</option>
+        <option value="dark">夜间</option>
+      </select>
+      <button class="btn" id="historyBtn" type="button">历史</button>
+      <button class="icon-btn" id="gearBtn" title="API 配置"><span class="gear">⚙</span></button>
+    </div>
   </div>
 
   <div class="card collapsed" id="configCard">
@@ -225,6 +268,30 @@ pre{background:#0b0d12;border:1px solid var(--border);border-radius:8px;padding:
 </div>
 
 <div class="overlay" id="overlay"><img id="overlayImg" src=""></div>
+<div class="history-backdrop" id="historyBackdrop"></div>
+<aside class="history-drawer" id="historyDrawer" aria-label="生成历史">
+  <div class="history-head">
+    <h2>生成历史</h2>
+    <button class="icon-btn" id="historyCloseBtn" type="button" title="关闭">×</button>
+  </div>
+  <div class="history-body">
+    <div id="historyListView">
+      <div class="history-toolbar">
+        <span class="hint" id="historyCount">正在加载…</span>
+        <button class="btn" id="historyRefreshBtn" type="button">刷新</button>
+      </div>
+      <div class="history-grid" id="historyGrid"></div>
+      <div class="history-toolbar" id="historyPager" style="margin-top:12px"></div>
+    </div>
+    <div id="historyDetailView" class="collapsed">
+      <div class="history-detail-title">
+        <button class="btn" id="historyBackBtn" type="button">← 返回</button>
+        <button class="btn btn-primary" id="historyReuseBtn" type="button">一键复用参数</button>
+      </div>
+      <div id="historyDetail"></div>
+    </div>
+  </div>
+</aside>
 <script>
 const RESOLUTIONS=[["1k","1K"],["2k","2K"],["4k","4K"],["custom","自定义"]];
 const RATIOS=[["16:9","16:9"],["9:16","9:16"],["1:1","1:1"],["4:3","4:3"],["3:4","3:4"]];
@@ -237,9 +304,26 @@ const FMTS=[["png","PNG"],["jpeg","JPEG"],["webp","WEBP"]];
 const QUALS=[["auto","Auto"],["high","High"],["medium","Medium"],["low","Low"]];
 const DEFAULT_MODEL="gpt-image-2-ssvip";
 let refImages=[], maskImage=null, generating=false, lastBody=null;
+let historyPage=1, currentHistory=null;
 
 function val(id){const el=document.getElementById(id);return el?el.value:""}
 function setVal(id,v){const el=document.getElementById(id);if(el)el.value=v||""}
+function esc(value){return String(value==null?"":value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[ch])}
+function chooseRadio(name,value){
+  const el=document.querySelector(`input[name="${name}"][value="${value}"]`);
+  if(!el)return false;
+  el.checked=true;el.dispatchEvent(new Event("change",{bubbles:true}));return true;
+}
+function resolvedTheme(mode){return mode==="system"?(window.matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):mode}
+function applyTheme(mode){
+  mode=["system","light","dark"].includes(mode)?mode:"system";
+  document.documentElement.dataset.theme=resolvedTheme(mode);
+  const select=document.getElementById("themeSelect");if(select)select.value=mode;
+}
+async function saveTheme(mode){
+  applyTheme(mode);
+  try{await fetch("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({theme:mode})})}catch(e){}
+}
 function radioGroup(containerId,items,name,def,onChange){
   const c=document.getElementById(containerId);
   c.innerHTML="";
@@ -339,7 +423,7 @@ function renderMask(){
   const c=document.getElementById("maskThumbs");c.innerHTML="";
   if(maskImage){
     const d=document.createElement("div");d.className="thumb";
-    d.innerHTML=`<img src="${maskImage.dataUrl}"><button class="rm">×</button>`;
+    d.innerHTML=`<img src="${maskImage.dataUrl||maskImage.url}"><button class="rm">×</button>`;
     d.querySelector(".rm").onclick=()=>{maskImage=null;renderMask();updatePreview()};
     c.appendChild(d);
   }
@@ -459,6 +543,7 @@ async function fetchModels(silent, prefer){
 async function loadConfig(){
   const r=await fetch("/api/config");const c=await r.json();
   setVal("api_url",c.api_url);setVal("api_key",c.api_key);setVal("cfg_model",c.model);setVal("output_dir",c.output_dir);
+  applyTheme(c.theme||"system");
   updatePreview();
   if(c.api_key){await fetchModels(true, c.model||DEFAULT_MODEL)}
   else{populateModels([DEFAULT_MODEL],DEFAULT_MODEL)}
@@ -486,10 +571,10 @@ function showError(msg,status){
   if(typeof msg==="object"){text=JSON.stringify(msg)}
   document.getElementById("resultArea").innerHTML=`<div class="status err">❌ ${status?("HTTP "+status+" "):""}${text}</div>`;
 }
-function renderResults(images,elapsed){
+function renderResults(images,elapsed,historyId){
   stopTimer();
   if(!images||!images.length){document.getElementById("resultArea").innerHTML=`<div class="status err">未返回图片</div>`;return}
-  let html=`<div class="status ok">✅ 生成完成，耗时 ${elapsed}s，共 ${images.length} 张（已自动保存到输出目录）</div><div class="results" style="margin-top:10px">`;
+  let html=`<div class="status ok">✅ 生成完成，耗时 ${elapsed}s，共 ${images.length} 张（已保存图片与生成记录）${historyId?' <button class="btn" id="viewNewHistoryBtn" type="button">查看记录</button>':''}</div><div class="results" style="margin-top:10px">`;
   images.forEach((im,i)=>{
     if(im.error){html+=`<div class="result"><div class="bar">${im.error}</div></div>`;return}
     html+=`<div class="result"><img src="${im.dataUrl}" data-i="${i}"><div class="bar"><span>${im.filename}</span><span class="dl" data-i="${i}">下载</span></div></div>`;
@@ -499,6 +584,111 @@ function renderResults(images,elapsed){
   const data=images;
   document.querySelectorAll("#resultArea .result img").forEach(img=>{img.onclick=()=>{document.getElementById("overlayImg").src=img.src;document.getElementById("overlay").style.display="flex"}});
   document.querySelectorAll("#resultArea .dl").forEach(el=>{el.onclick=()=>{const im=data[parseInt(el.dataset.i)];const a=document.createElement("a");a.href=im.dataUrl;a.download=im.filename;a.click()}});
+  const historyBtn=document.getElementById("viewNewHistoryBtn");
+  if(historyBtn)historyBtn.onclick=()=>{openHistory();showHistoryDetail(historyId)};
+}
+
+function formatHistoryTime(value){
+  try{return new Date(value).toLocaleString("zh-CN",{hour12:false})}catch(e){return value||""}
+}
+function openHistory(){
+  document.getElementById("historyDrawer").classList.add("open");
+  document.getElementById("historyBackdrop").classList.add("open");
+  showHistoryList();loadHistory(1);
+}
+function closeHistory(){
+  document.getElementById("historyDrawer").classList.remove("open");
+  document.getElementById("historyBackdrop").classList.remove("open");
+}
+function showHistoryList(){
+  document.getElementById("historyListView").classList.remove("collapsed");
+  document.getElementById("historyDetailView").classList.add("collapsed");
+}
+async function loadHistory(page){
+  historyPage=page||1;
+  const grid=document.getElementById("historyGrid"),count=document.getElementById("historyCount"),pager=document.getElementById("historyPager");
+  grid.innerHTML='<div class="history-empty">正在加载历史记录…</div>';pager.innerHTML="";
+  try{
+    const r=await fetch(`/api/history?page=${historyPage}&limit=24`),d=await r.json();
+    if(!d.ok)throw new Error(d.error||"读取失败");
+    count.textContent=`共 ${d.total} 条记录`;
+    if(!d.records.length){grid.innerHTML='<div class="history-empty">还没有生成记录</div>';return}
+    grid.innerHTML=d.records.map(item=>{
+      const thumb=item.thumbnail?`<img src="${esc(item.thumbnail)}" loading="lazy" alt="历史图片">`:'<div class="history-placeholder">无缩略图</div>';
+      const prompt=item.prompt||"旧图片：没有可用的生成参数";
+      return `<div class="history-card" data-id="${esc(item.id)}">${thumb}<div class="history-card-info"><div class="history-prompt">${esc(prompt)}</div><div class="history-meta">${esc(formatHistoryTime(item.created_at))}<br>${esc(item.model||item.size||"")}${item.legacy?' · <span class="legacy-badge">仅图片</span>':''}</div></div></div>`;
+    }).join("");
+    grid.querySelectorAll(".history-card").forEach(card=>card.onclick=()=>showHistoryDetail(card.dataset.id));
+    const pages=Math.max(1,Math.ceil(d.total/d.limit));
+    pager.innerHTML=`<button class="btn" id="historyPrevBtn" ${d.page<=1?"disabled":""}>上一页</button><span class="hint">${d.page} / ${pages}</span><button class="btn" id="historyNextBtn" ${d.page>=pages?"disabled":""}>下一页</button>`;
+    document.getElementById("historyPrevBtn").onclick=()=>loadHistory(historyPage-1);
+    document.getElementById("historyNextBtn").onclick=()=>loadHistory(historyPage+1);
+  }catch(e){count.textContent="加载失败";grid.innerHTML=`<div class="status err">${esc(e.message)}</div>`}
+}
+async function showHistoryDetail(id){
+  const list=document.getElementById("historyListView"),view=document.getElementById("historyDetailView"),box=document.getElementById("historyDetail");
+  list.classList.add("collapsed");view.classList.remove("collapsed");box.innerHTML='<div class="history-empty">正在加载详情…</div>';
+  try{
+    const r=await fetch("/api/history/"+encodeURIComponent(id)),d=await r.json();
+    if(!d.ok)throw new Error(d.error||"读取失败");
+    currentHistory=d.record;renderHistoryDetail(currentHistory);
+  }catch(e){box.innerHTML=`<div class="status err">${esc(e.message)}</div>`}
+}
+function renderHistoryDetail(record){
+  const box=document.getElementById("historyDetail"),p=record.params||{};
+  document.getElementById("historyReuseBtn").disabled=!!record.legacy;
+  const outputs=(record.outputs||[]).map(item=>`<img src="${esc(item.thumbnail||item.url)}" data-full="${esc(item.url)}" alt="${esc(item.filename)}" title="${esc(item.filename)}">`).join("");
+  const refs=(record.references||[]).map(item=>`<img src="${esc(item.thumbnail||item.url)}" data-full="${esc(item.url)}" alt="${esc(item.name)}" title="${esc(item.name)}">`).join("");
+  const mask=record.mask?`<img src="${esc(record.mask.thumbnail||record.mask.url)}" data-full="${esc(record.mask.url)}" alt="Mask">`:"";
+  const meta=[
+    ["生成时间",formatHistoryTime(record.created_at)],["模式",record.mode==="edits"?"图生图":"文生图"],
+    ["模型",record.model],["尺寸",record.size],["数量",p.n],["Quality",p.quality],
+    ["格式",p.output_format],["Compression",p.output_compression],["Moderation",p.moderation],
+    ["耗时",record.elapsed!=null?record.elapsed+" 秒":""],["API",record.api_host]
+  ].filter(item=>item[1]!==undefined&&item[1]!==null&&item[1]!=="");
+  box.innerHTML=`
+    ${record.legacy?'<div class="status ok">这是升级前保存的旧图片，没有 Prompt 与生成参数，无法一键复用。</div>':''}
+    <div class="history-section"><h3>生成图片</h3><div class="history-images">${outputs||'<div class="history-empty">图片文件已移动或删除</div>'}</div></div>
+    <div class="history-section"><h3>Prompt</h3><div class="prompt-box">${esc(record.prompt||"无可用 Prompt")}</div></div>
+    <div class="history-section"><h3>生成参数</h3><div class="meta-grid">${meta.map(item=>`<div class="k">${esc(item[0])}</div><div>${esc(item[1])}</div>`).join("")}</div></div>
+    ${refs?`<div class="history-section"><h3>参考图</h3><div class="history-images">${refs}</div></div>`:""}
+    ${mask?`<div class="history-section"><h3>Mask</h3><div class="history-images">${mask}</div></div>`:""}`;
+  box.querySelectorAll(".history-images img").forEach(img=>img.onclick=()=>{document.getElementById("overlayImg").src=img.dataset.full||img.src;document.getElementById("overlay").style.display="flex"});
+}
+function selectModelForReuse(model){
+  const sel=document.getElementById("model"),exists=[...sel.options].some(option=>option.value===model);
+  if(exists){sel.value=model}else{
+    if(![...sel.options].some(option=>option.value==="__custom__")){
+      const option=document.createElement("option");option.value="__custom__";option.textContent="自定义...";sel.appendChild(option);
+    }
+    sel.value="__custom__";setVal("modelCustom",model);
+  }
+  onModelChange();
+}
+function applyHistorySize(size){
+  for(const resolution of Object.keys(SIZE_PRESETS)){
+    for(const ratio of Object.keys(SIZE_PRESETS[resolution])){
+      if(SIZE_PRESETS[resolution][ratio]===size){chooseRadio("resolution",resolution);chooseRadio("ratio",ratio);return}
+    }
+  }
+  const match=/^(\d+)x(\d+)$/.exec(size||"");
+  if(match){chooseRadio("resolution","custom");setVal("sizeW",match[1]);setVal("sizeH",match[2]);validateCustomSize()}
+}
+function reuseHistory(){
+  if(!currentHistory||currentHistory.legacy)return;
+  const p=currentHistory.params||{};
+  setVal("prompt",p.prompt||currentHistory.prompt);document.getElementById("prompt").dispatchEvent(new Event("input",{bubbles:true}));
+  if(p.model)selectModelForReuse(p.model);
+  applyHistorySize(p.size||currentHistory.size);
+  setN(parseInt(p.n)||1);
+  chooseRadio("fmt",p.output_format||"png");
+  chooseRadio("quality",p.quality||"auto");
+  if(p.moderation)setVal("moderation",p.moderation);
+  if(p.output_compression!=null){setVal("compression",p.output_compression);document.getElementById("compVal").textContent=p.output_compression}
+  refImages=(currentHistory.references||[]).map(item=>({name:item.name,url:item.url}));
+  maskImage=currentHistory.mask?{name:currentHistory.mask.name,url:currentHistory.mask.url}:null;
+  renderRef();renderMask();updateModeSub();updateParamHint();updatePreview();
+  closeHistory();window.scrollTo({top:0,behavior:"smooth"});
 }
 
 function handlePaste(e){
@@ -522,17 +712,18 @@ async function generate(){
   if(selected("resolution")==="custom"&&!validateCustomSize()){alert("自定义尺寸不合法，请按提示修改");return}
   generating=true;document.getElementById("genBtn").disabled=true;document.getElementById("regenBtn").disabled=true;
   const params=buildParams();const mode=getMode();
-  const body={mode,params,images:refImages.map(r=>r.dataUrl?{name:r.name,dataUrl:r.dataUrl}:{name:r.name,url:r.url}),mask:maskImage?{name:maskImage.name,dataUrl:maskImage.dataUrl}:null};
+  const body={mode,params,images:refImages.map(r=>r.dataUrl?{name:r.name,dataUrl:r.dataUrl}:{name:r.name,url:r.url}),mask:maskImage?(maskImage.dataUrl?{name:maskImage.name,dataUrl:maskImage.dataUrl}:{name:maskImage.name,url:maskImage.url}):null};
   lastBody=body;updatePreview();
   startTimer();
   try{
     const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const d=await r.json();
-    if(d.ok){renderResults(d.images,d.elapsed)}else{showError(d.error,d.status)}
+    if(d.ok){renderResults(d.images,d.elapsed,d.history_id)}else{showError(d.error,d.status)}
   }catch(e){showError("网络错误: "+e.message)}finally{generating=false;document.getElementById("genBtn").disabled=false;document.getElementById("regenBtn").disabled=false}
 }
 
 window.addEventListener("DOMContentLoaded",()=>{
+  applyTheme("system");
   radioGroup("resolutionGroup",RESOLUTIONS,"resolution","1k",updateSizeUI);
   radioGroup("ratioGroup",RATIOS,"ratio","1:1",updateSizeUI);
   updateSizeUI();
@@ -546,6 +737,15 @@ window.addEventListener("DOMContentLoaded",()=>{
   document.getElementById("saveCfgBtn").onclick=saveConfig;
   document.getElementById("browseBtn").onclick=pickFolder;
   document.getElementById("refreshModelsBtn").onclick=()=>fetchModels(false);
+  document.getElementById("themeSelect").addEventListener("change",e=>saveTheme(e.target.value));
+  window.matchMedia("(prefers-color-scheme: light)").addEventListener("change",()=>{if(val("themeSelect")==="system")applyTheme("system")});
+  document.getElementById("historyBtn").onclick=openHistory;
+  document.getElementById("historyCloseBtn").onclick=closeHistory;
+  document.getElementById("historyBackdrop").onclick=closeHistory;
+  document.getElementById("historyRefreshBtn").onclick=()=>loadHistory(1);
+  document.getElementById("historyBackBtn").onclick=showHistoryList;
+  document.getElementById("historyReuseBtn").onclick=reuseHistory;
+  document.addEventListener("keydown",e=>{if(e.key==="Escape")closeHistory()});
 
   const p=document.getElementById("prompt");
   p.addEventListener("input",()=>{document.getElementById("promptCount").textContent=p.value.length+" / 32000";updatePreview()});
