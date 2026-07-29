@@ -34,6 +34,12 @@ try:
 except Exception:
     HAS_PIL = False
 
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
 if getattr(sys, "frozen", False):
     APP_DIR = os.path.dirname(sys.executable)
 else:
@@ -55,7 +61,9 @@ HISTORY_DB_PATH = os.path.join(HISTORY_DATA_DIR, "history.sqlite3")
 DEFAULT_CONFIG = {
     "api_url": "https://www.dmxapi.cn/v1/images/generations",
     "api_key": "",
-    "model": "gpt-image-2-ssvip",
+    "edits_api_url": "",
+    "edits_api_key": "",
+    "model": "",
     "output_dir": "",
     "theme": "system",
     "current_project_id": "uncategorized",
@@ -64,8 +72,8 @@ DEFAULT_CONFIG = {
 }
 
 SIZES = [
-    ("1280x720", "1K 16:9"),
-    ("720x1280", "1K 9:16"),
+    ("1024x576", "1K 16:9"),
+    ("576x1024", "1K 9:16"),
     ("1024x1024", "1K 1:1"),
     ("1024x768", "1K 4:3"),
     ("768x1024", "1K 3:4"),
@@ -118,6 +126,32 @@ def models_url_from(generations_url):
     return generations_url.rstrip("/") + "/models"
 
 
+def normalize_api_url(value, label="API 地址", required=True):
+    value = str(value or "").strip()
+    if not value:
+        if required:
+            raise ValueError(label + "不能为空")
+        return ""
+    parts = value.split(None, 1)
+    if len(parts) == 2 and parts[0].upper() in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+        value = parts[1].strip()
+    parsed = urlparse(value)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(label + "必须是包含 http:// 或 https:// 及域名的完整 URL，不能填写 POST /v1/... 这样的请求行")
+    return value
+
+
+def resolve_endpoint(cfg, mode):
+    """返回指定模式使用的 (url, key)；图生图未单独配置时回退到文生图配置（地址与文生图相同，不转换 /edits）。"""
+    if mode == "edits":
+        url = cfg.get("edits_api_url") or cfg.get("api_url", "")
+        key = cfg.get("edits_api_key") or cfg.get("api_key", "")
+    else:
+        url = cfg.get("api_url", "")
+        key = cfg.get("api_key", "")
+    return url, key
+
+
 def find_edge_executable():
     candidates = [
         os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -130,13 +164,40 @@ def find_edge_executable():
     return None
 
 
+def centered_window_geometry():
+    """Return a centered window geometry within the primary monitor work area."""
+    rect = wintypes.RECT()
+    try:
+        ok = ctypes.windll.user32.SystemParametersInfoW(48, 0, ctypes.byref(rect), 0)
+    except Exception:
+        ok = False
+    if ok:
+        left, top, right, bottom = rect.left, rect.top, rect.right, rect.bottom
+    else:
+        left, top = 0, 0
+        right = ctypes.windll.user32.GetSystemMetrics(0)
+        bottom = ctypes.windll.user32.GetSystemMetrics(1)
+    work_width = max(640, right - left)
+    work_height = max(480, bottom - top)
+    width = min(1440, max(640, int(work_width * 0.90)))
+    height = min(900, max(480, int(work_height * 0.88)))
+    width = min(width, work_width)
+    height = min(height, work_height)
+    x = left + max(0, (work_width - width) // 2)
+    y = top + max(0, (work_height - height) // 2)
+    return width, height, x, y
+
+
 def launch_app_window(url):
     edge = find_edge_executable()
     if edge:
         profile_dir = tempfile.mkdtemp(prefix="shengtu_edge_")
         try:
+            width, height, x, y = centered_window_geometry()
             process = subprocess.Popen(
                 [edge, "--user-data-dir=" + profile_dir, "--app=" + url, "--inprivate",
+                 "--window-size=%d,%d" % (width, height),
+                 "--window-position=%d,%d" % (x, y),
                  "--disable-extensions", "--no-first-run", "--disk-cache-size=1"],
                 close_fds=True,
             )
@@ -856,15 +917,23 @@ def _error_text(value):
 
 def perform_generation(payload, task_id=None):
     cfg = load_config()
-    if not cfg.get("api_key"):
-        raise GenerationFailure("未配置 API Key（点右上角齿轮设置）", http_status=400)
     mode = payload.get("mode", "generations")
+    endpoint_url, endpoint_key = resolve_endpoint(cfg, mode)
+    if not endpoint_key:
+        raise GenerationFailure("未配置 API Key（点右上角齿轮设置）", http_status=400)
+    try:
+        endpoint_url = normalize_api_url(endpoint_url, "图生图 API 地址" if mode == "edits" else "文生图 API 地址")
+    except ValueError as exc:
+        raise GenerationFailure(str(exc), http_status=400) from exc
     params = payload.get("params", {}) or {}
     images = payload.get("images", []) or []
     mask = payload.get("mask")
     project_id = payload.get("project_id") or cfg.get("current_project_id") or DEFAULT_PROJECT_ID
     started_at = datetime.now().astimezone().isoformat(timespec="seconds")
-    body_params = {"model": params.get("model") or cfg.get("model") or "gpt-image-2-ssvip"}
+    model = str(params.get("model") or "").strip()
+    if not model:
+        raise GenerationFailure("未选择模型，请先刷新模型列表并选择模型", http_status=400)
+    body_params = {"model": model}
     if params.get("prompt") is not None:
         body_params["prompt"] = params["prompt"]
     if params.get("n"):
@@ -883,7 +952,7 @@ def perform_generation(payload, task_id=None):
     _task_update(task_id, model=body_params.get("model"), size=body_params.get("size"),
                  estimated_total=_estimated_total_seconds(body_params.get("model"), body_params.get("size")))
 
-    headers = {"Authorization": "Bearer " + cfg["api_key"]}
+    headers = {"Authorization": "Bearer " + endpoint_key}
     out_dir = cfg.get("output_dir") or HISTORY_DIR_DEFAULT
     history_ref_bytes = []
     history_mask_bytes = None
@@ -919,7 +988,7 @@ def perform_generation(payload, task_id=None):
         elapsed = round(time.time() - t0, 2)
         error = {"message": message, "detail": detail, "http_status": http_status}
         history_id = create_history_record(
-            mode, body_params, [], history_refs, history_mask, elapsed, None, cfg.get("api_url"),
+            mode, body_params, [], history_refs, history_mask, elapsed, None, endpoint_url,
             project_id=project_id, status=status, error=error, task_id=task_id, created_at=started_at,
         )
         raise GenerationFailure(message, status=status, http_status=http_status, detail={"history_id": history_id, "raw": detail})
@@ -927,12 +996,12 @@ def perform_generation(payload, task_id=None):
     try:
         _task_update(task_id, status="generating", phase="generating")
         if mode == "edits":
-            response = requests.post(edits_url_from(cfg["api_url"]), headers=headers, data=body_params,
+            response = requests.post(endpoint_url, headers=headers, data=body_params,
                                      files=files, timeout=REQUEST_TIMEOUT)
         else:
             request_headers = dict(headers)
             request_headers["Content-Type"] = "application/json"
-            response = requests.post(cfg["api_url"], headers=request_headers, json=body_params, timeout=REQUEST_TIMEOUT)
+            response = requests.post(endpoint_url, headers=request_headers, json=body_params, timeout=REQUEST_TIMEOUT)
     except requests.exceptions.Timeout:
         fail_and_record("请求超时（超过 5 分钟）", status="timeout", http_status=504)
     except Exception as exc:
@@ -982,7 +1051,7 @@ def perform_generation(payload, task_id=None):
     if not history_outputs:
         fail_and_record("API 未返回可保存的图片", "failed", 502, results)
     history_id = create_history_record(
-        mode, body_params, history_outputs, history_refs, history_mask, elapsed, data.get("usage"), cfg.get("api_url"),
+        mode, body_params, history_outputs, history_refs, history_mask, elapsed, data.get("usage"), endpoint_url,
         project_id=project_id, status="success", task_id=task_id, created_at=started_at,
     )
     return {"ok": True, "images": results, "elapsed": elapsed, "usage": data.get("usage"), "history_id": history_id}
@@ -1269,9 +1338,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _handle_config(self, payload):
         cfg = load_config()
-        for k in DEFAULT_CONFIG:
-            if k in payload and payload[k] is not None:
-                cfg[k] = payload[k]
+        try:
+            for k in DEFAULT_CONFIG:
+                if k in payload and payload[k] is not None:
+                    cfg[k] = payload[k]
+            if "api_url" in payload:
+                cfg["api_url"] = normalize_api_url(cfg.get("api_url"), "文生图 API 地址")
+            if "edits_api_url" in payload:
+                cfg["edits_api_url"] = normalize_api_url(cfg.get("edits_api_url"), "图生图 API 地址", required=False)
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
         save_config(cfg)
         self._send_json({"ok": True, "config": cfg})
 
@@ -1280,7 +1357,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not cfg.get("api_key"):
             self._send_json({"ok": False, "error": "未配置 API Key"}, 400)
             return
-        url = models_url_from(cfg["api_url"])
+        try:
+            url = models_url_from(normalize_api_url(cfg.get("api_url"), "文生图 API 地址"))
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
         headers = {"Authorization": "Bearer " + cfg["api_key"]}
         try:
             resp = requests.get(url, headers=headers, timeout=30)
@@ -1312,22 +1393,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
         event, result = item
         event.wait(120)
         if not event.is_set():
-            self._send_json({"ok": False, "error": "picker timeout"})
+            self._send_json({"ok": False, "error": "文件夹选择窗口等待超时，请重试"}, 504)
         else:
             self._send_json(result)
 
     def _handle_generate(self, payload):
         cfg = load_config()
-        if not cfg.get("api_key"):
+        mode = payload.get("mode", "generations")
+        endpoint_url, endpoint_key = resolve_endpoint(cfg, mode)
+        if not endpoint_key:
             self._send_json({"ok": False, "error": "未配置 API Key（点右上角齿轮设置）"}, 400)
             return
-        mode = payload.get("mode", "generations")
+        try:
+            endpoint_url = normalize_api_url(endpoint_url, "图生图 API 地址" if mode == "edits" else "文生图 API 地址")
+        except ValueError as exc:
+            self._send_json({"ok": False, "error": str(exc)}, 400)
+            return
         params = payload.get("params", {}) or {}
         images = payload.get("images", []) or []
         mask = payload.get("mask")
 
-        body_params = {}
-        body_params["model"] = params.get("model") or cfg.get("model") or "gpt-image-2-ssvip"
+        model = str(params.get("model") or "").strip()
+        if not model:
+            self._send_json({"ok": False, "error": "未选择模型，请先刷新模型列表并选择模型"}, 400)
+            return
+        body_params = {"model": model}
         if params.get("prompt") is not None:
             body_params["prompt"] = params["prompt"]
         if params.get("n"):
@@ -1344,7 +1434,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if params.get("moderation"):
             body_params["moderation"] = params["moderation"]
 
-        headers = {"Authorization": "Bearer " + cfg["api_key"]}
+        headers = {"Authorization": "Bearer " + endpoint_key}
         out_dir = cfg.get("output_dir") or HISTORY_DIR_DEFAULT
         history_ref_bytes = []
         history_mask_bytes = None
@@ -1352,7 +1442,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         t0 = time.time()
         try:
             if mode == "edits":
-                url = edits_url_from(cfg["api_url"])
+                url = endpoint_url
                 files = []
                 for img in images:
                     data, mime = image_bytes_from(img)
@@ -1374,7 +1464,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     return
                 resp = requests.post(url, headers=headers, data=body_params, files=files, timeout=REQUEST_TIMEOUT)
             else:
-                url = cfg["api_url"]
+                url = endpoint_url
                 headers["Content-Type"] = "application/json"
                 resp = requests.post(url, headers=headers, json=body_params, timeout=REQUEST_TIMEOUT)
         except requests.exceptions.Timeout:
@@ -1447,7 +1537,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
         history_id = create_history_record(
             mode, body_params, history_outputs, history_refs, history_mask,
-            elapsed, data.get("usage"), cfg.get("api_url")
+            elapsed, data.get("usage"), endpoint_url
         )
         self._send_json({
             "ok": True,
@@ -1483,18 +1573,27 @@ def run_picker_on_main():
         if item is None:
             break
         event, result = item
+        root = None
         try:
             import tkinter as tk
             from tkinter import filedialog
             root = tk.Tk()
             root.withdraw()
             root.attributes("-topmost", True)
-            d = filedialog.askdirectory(title="选择历史保存文件夹")
-            root.destroy()
+            root.update()
+            root.lift()
+            root.focus_force()
+            d = filedialog.askdirectory(title="选择历史保存文件夹", parent=root)
             result.update(ok=True, path=d)
         except Exception as e:
             result.update(ok=False, error=str(e))
-        event.set()
+        finally:
+            if root is not None:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+            event.set()
 
 
 def main():
