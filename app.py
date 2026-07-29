@@ -18,8 +18,13 @@ import mimetypes
 import shutil
 import sqlite3
 import uuid
+import ctypes
+import subprocess
+import tempfile
+from ctypes import wintypes
+from collections import defaultdict
 from urllib.parse import parse_qs, urlparse
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import requests
 
@@ -53,11 +58,14 @@ DEFAULT_CONFIG = {
     "model": "gpt-image-2-ssvip",
     "output_dir": "",
     "theme": "system",
+    "current_project_id": "uncategorized",
+    "storage_warning_enabled": False,
+    "storage_warning_bytes": 10737418240,
 }
 
 SIZES = [
-    ("1024x576", "1K 16:9"),
-    ("576x1024", "1K 9:16"),
+    ("1280x720", "1K 16:9"),
+    ("720x1280", "1K 9:16"),
     ("1024x1024", "1K 1:1"),
     ("1024x768", "1K 4:3"),
     ("768x1024", "1K 3:4"),
@@ -75,6 +83,10 @@ SIZES = [
 
 REQUEST_TIMEOUT = 310
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
+DEFAULT_PROJECT_ID = "uncategorized"
+MAX_ACTIVE_TASKS = 3
+TASKS = {}
+TASKS_LOCK = threading.RLock()
 
 
 def load_config():
@@ -104,6 +116,44 @@ def models_url_from(generations_url):
     if "/images/generations" in generations_url:
         return generations_url.replace("/images/generations", "/models", 1)
     return generations_url.rstrip("/") + "/models"
+
+
+def find_edge_executable():
+    candidates = [
+        os.path.join(os.environ.get("ProgramFiles(x86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("ProgramFiles", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
+    ]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def launch_app_window(url):
+    edge = find_edge_executable()
+    if edge:
+        profile_dir = tempfile.mkdtemp(prefix="shengtu_edge_")
+        try:
+            process = subprocess.Popen(
+                [edge, "--user-data-dir=" + profile_dir, "--app=" + url, "--inprivate",
+                 "--disable-extensions", "--no-first-run", "--disk-cache-size=1"],
+                close_fds=True,
+            )
+            def cleanup_profile():
+                try:
+                    process.wait()
+                finally:
+                    for _ in range(60):
+                        shutil.rmtree(profile_dir, ignore_errors=True)
+                        if not os.path.exists(profile_dir):
+                            break
+                        time.sleep(0.5)
+            threading.Thread(target=cleanup_profile, daemon=True).start()
+            return True
+        except Exception:
+            shutil.rmtree(profile_dir, ignore_errors=True)
+    return webbrowser.open(url)
 
 
 def guess_mime(name):
@@ -147,7 +197,7 @@ def image_bytes_from(obj):
 def save_image_bytes(data, ext, out_dir):
     os.makedirs(out_dir, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    name = "img_%s_%04d.%s" % (ts, int(time.time() * 1000) % 10000, ext)
+    name = "img_%s_%s.%s" % (ts, uuid.uuid4().hex[:8], ext)
     path = os.path.join(out_dir, name)
     with open(path, "wb") as f:
         f.write(data)
@@ -183,7 +233,42 @@ def init_history_db():
             )
             """
         )
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(history_records)")}
+        migrations = {
+            "project_id": "TEXT NOT NULL DEFAULT 'uncategorized'",
+            "status": "TEXT NOT NULL DEFAULT 'success'",
+            "error_json": "TEXT",
+            "finished_at": "TEXT",
+            "task_id": "TEXT",
+        }
+        for name, definition in migrations.items():
+            if name not in columns:
+                conn.execute("ALTER TABLE history_records ADD COLUMN %s %s" % (name, definition))
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS projects (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                is_default INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO projects (id, name, is_default, created_at) VALUES (?, ?, 1, ?)",
+            (DEFAULT_PROJECT_ID, "未分类", datetime.now().astimezone().isoformat(timespec="seconds")),
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS hidden_paths (
+                path TEXT PRIMARY KEY,
+                hidden_at TEXT NOT NULL
+            )
+            """
+        )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_history_created ON history_records(created_at DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_history_project ON history_records(project_id, created_at DESC)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_history_status ON history_records(status)")
 
 
 def history_db():
@@ -239,20 +324,27 @@ def save_history_asset(data, name, mime):
     return {"name": name or asset_name, "asset": asset_name, "thumb": thumb, "mime": mime or guess_mime(name)}
 
 
-def create_history_record(mode, params, outputs, refs, mask, elapsed, usage, api_url):
+def create_history_record(mode, params, outputs, refs, mask, elapsed, usage, api_url,
+                          project_id=DEFAULT_PROJECT_ID, status="success", error=None,
+                          task_id=None, created_at=None):
     successful = [item for item in outputs if item.get("path")]
-    if not successful:
-        return None
     record_id = uuid.uuid4().hex
-    created_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    created_at = created_at or datetime.now().astimezone().isoformat(timespec="seconds")
+    finished_at = datetime.now().astimezone().isoformat(timespec="seconds")
     host = urlparse(api_url or "").netloc
+    project_id = project_id or DEFAULT_PROJECT_ID
+    with history_db() as conn:
+        exists = conn.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone()
+    if not exists:
+        project_id = DEFAULT_PROJECT_ID
     with history_db() as conn:
         conn.execute(
             """
             INSERT INTO history_records
             (id, created_at, mode, prompt, model, size, params_json, outputs_json,
-             refs_json, mask_json, elapsed, usage_json, api_host)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             refs_json, mask_json, elapsed, usage_json, api_host, project_id,
+             status, error_json, finished_at, task_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 record_id,
@@ -268,6 +360,11 @@ def create_history_record(mode, params, outputs, refs, mask, elapsed, usage, api
                 elapsed,
                 json.dumps(usage, ensure_ascii=False) if usage is not None else None,
                 host,
+                project_id,
+                status,
+                json.dumps(error, ensure_ascii=False) if error is not None else None,
+                finished_at,
+                task_id,
             ),
         )
     return record_id
@@ -311,6 +408,11 @@ def history_row_to_detail(row):
         "elapsed": row["elapsed"],
         "usage": _json_value(row["usage_json"], None),
         "api_host": row["api_host"],
+        "project_id": row["project_id"] or DEFAULT_PROJECT_ID,
+        "status": row["status"] or "success",
+        "error": _json_value(row["error_json"], None),
+        "finished_at": row["finished_at"],
+        "task_id": row["task_id"],
         "legacy": False,
     }
 
@@ -323,6 +425,10 @@ def recorded_output_paths():
         for item in _json_value(row["outputs_json"], []):
             if item.get("path"):
                 paths.add(os.path.normcase(os.path.abspath(item["path"])))
+    with history_db() as conn:
+        hidden = conn.execute("SELECT path FROM hidden_paths").fetchall()
+    for row in hidden:
+        paths.add(os.path.normcase(os.path.abspath(row["path"])))
     return paths
 
 
@@ -367,18 +473,38 @@ def get_history_detail(record_id):
             "prompt": "", "model": "", "size": "", "params": {},
             "outputs": [{"filename": item["filename"], "path": item["path"], "url": url, "thumbnail": url}],
             "references": [], "mask": None, "elapsed": None, "usage": None,
-            "api_host": None, "legacy": True,
+            "api_host": None, "project_id": DEFAULT_PROJECT_ID, "status": "legacy",
+            "error": None, "finished_at": item["created_at"], "task_id": None, "legacy": True,
         }
     with history_db() as conn:
         row = conn.execute("SELECT * FROM history_records WHERE id=?", (record_id,)).fetchone()
     return history_row_to_detail(row) if row else None
 
 
-def list_history(page=1, limit=24):
+def list_history(page=1, limit=24, filters=None):
+    filters = filters or {}
+    clauses = []
+    values = []
+    for key, column in (("project_id", "project_id"), ("model", "model"), ("status", "status")):
+        value = filters.get(key)
+        if value:
+            clauses.append(column + "=?")
+            values.append(value)
+    if filters.get("date_from"):
+        clauses.append("created_at>=?")
+        values.append(filters["date_from"] + "T00:00:00")
+    if filters.get("date_to"):
+        clauses.append("created_at<?")
+        try:
+            next_day = datetime.strptime(filters["date_to"], "%Y-%m-%d") + timedelta(days=1)
+            values.append(next_day.strftime("%Y-%m-%d") + "T00:00:00")
+        except ValueError:
+            values.append(filters["date_to"] + "T23:59:59")
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     with history_db() as conn:
         rows = conn.execute(
-            "SELECT id, created_at, mode, prompt, model, size, outputs_json "
-            "FROM history_records ORDER BY created_at DESC"
+            "SELECT id, created_at, mode, prompt, model, size, outputs_json, project_id, status, error_json "
+            "FROM history_records" + where + " ORDER BY created_at DESC", values
         ).fetchall()
     summaries = []
     for row in rows:
@@ -391,23 +517,543 @@ def list_history(page=1, limit=24):
                 "/api/history/image/%s/0" % row["id"] if outputs else None
             ),
             "output_count": len(outputs), "legacy": False,
+            "project_id": row["project_id"] or DEFAULT_PROJECT_ID,
+            "status": row["status"] or "success",
+            "error": _json_value(row["error_json"], None),
         })
-    for item in legacy_history_items():
-        summaries.append({
-            "id": item["id"], "created_at": item["created_at"], "mode": "unknown",
-            "prompt": "", "model": "", "size": "",
-            "thumbnail": "/api/history/legacy/" + item["id"],
-            "output_count": 1, "legacy": True,
-        })
+    include_legacy = (not filters.get("project_id") or filters.get("project_id") == DEFAULT_PROJECT_ID)
+    include_legacy = include_legacy and (not filters.get("status") or filters.get("status") == "legacy")
+    include_legacy = include_legacy and not filters.get("model")
+    if include_legacy:
+        for item in legacy_history_items():
+            day = item["created_at"][:10]
+            if filters.get("date_from") and day < filters["date_from"]:
+                continue
+            if filters.get("date_to") and day > filters["date_to"]:
+                continue
+            summaries.append({
+                "id": item["id"], "created_at": item["created_at"], "mode": "unknown",
+                "prompt": "", "model": "", "size": "",
+                "thumbnail": "/api/history/legacy/" + item["id"],
+                "output_count": 1, "legacy": True, "project_id": DEFAULT_PROJECT_ID,
+                "status": "legacy", "error": None,
+            })
     summaries.sort(key=lambda item: item.get("created_at") or "", reverse=True)
     total = len(summaries)
     start = (page - 1) * limit
     records = summaries[start:start + limit]
-    return {"ok": True, "records": records, "page": page, "limit": limit, "total": total}
+    with history_db() as conn:
+        models = [row[0] for row in conn.execute("SELECT DISTINCT model FROM history_records WHERE model<>'' ORDER BY model")]
+    return {"ok": True, "records": records, "page": page, "limit": limit, "total": total, "models": models}
+
+
+def _file_size(path):
+    try:
+        return os.path.getsize(path) if path and os.path.isfile(path) else 0
+    except OSError:
+        return 0
+
+
+def _chunks(items, size=500):
+    for index in range(0, len(items), size):
+        yield items[index:index + size]
+
+
+def _paths_from_row(row):
+    outputs = _json_value(row["outputs_json"], [])
+    refs = _json_value(row["refs_json"], [])
+    mask = _json_value(row["mask_json"], None)
+    output_paths = [item.get("path") for item in outputs if item.get("path")]
+    asset_names = [item.get("asset") for item in refs if item.get("asset")]
+    if mask and mask.get("asset"):
+        asset_names.append(mask["asset"])
+    thumb_names = [item.get("thumb") for item in outputs + refs if item.get("thumb")]
+    if mask and mask.get("thumb"):
+        thumb_names.append(mask["thumb"])
+    return output_paths, asset_names, thumb_names
+
+
+def list_projects():
+    with history_db() as conn:
+        projects = [dict(row) for row in conn.execute("SELECT * FROM projects ORDER BY is_default DESC, name COLLATE NOCASE")]
+        rows = conn.execute("SELECT project_id, created_at, outputs_json, refs_json, mask_json FROM history_records").fetchall()
+    stats = defaultdict(lambda: {"record_count": 0, "latest_at": None, "bytes": 0})
+    seen = defaultdict(set)
+    for row in rows:
+        project_id = row["project_id"] or DEFAULT_PROJECT_ID
+        item = stats[project_id]
+        item["record_count"] += 1
+        if not item["latest_at"] or row["created_at"] > item["latest_at"]:
+            item["latest_at"] = row["created_at"]
+        output_paths, asset_names, thumb_names = _paths_from_row(row)
+        paths = output_paths + [os.path.join(HISTORY_ASSET_DIR, name) for name in asset_names]
+        paths += [os.path.join(HISTORY_THUMB_DIR, name) for name in thumb_names]
+        for path in paths:
+            normalized = os.path.normcase(os.path.abspath(path))
+            if normalized not in seen[project_id]:
+                seen[project_id].add(normalized)
+                item["bytes"] += _file_size(path)
+    legacy = legacy_history_items()
+    stats[DEFAULT_PROJECT_ID]["record_count"] += len(legacy)
+    for item in legacy:
+        stats[DEFAULT_PROJECT_ID]["bytes"] += _file_size(item["path"])
+        if not stats[DEFAULT_PROJECT_ID]["latest_at"] or item["created_at"] > stats[DEFAULT_PROJECT_ID]["latest_at"]:
+            stats[DEFAULT_PROJECT_ID]["latest_at"] = item["created_at"]
+    for project in projects:
+        project.update(stats[project["id"]])
+    return {"ok": True, "projects": projects}
+
+
+def create_project(name):
+    name = str(name or "").strip()
+    if not name:
+        raise ValueError("项目名称不能为空")
+    if len(name) > 80:
+        raise ValueError("项目名称不能超过 80 个字符")
+    project_id = uuid.uuid4().hex
+    try:
+        with history_db() as conn:
+            conn.execute("INSERT INTO projects (id, name, is_default, created_at) VALUES (?, ?, 0, ?)",
+                         (project_id, name, datetime.now().astimezone().isoformat(timespec="seconds")))
+    except sqlite3.IntegrityError:
+        raise ValueError("已经存在同名项目")
+    return project_id
+
+
+def rename_project(project_id, name):
+    if project_id == DEFAULT_PROJECT_ID:
+        raise ValueError("“未分类”项目不能重命名")
+    name = str(name or "").strip()
+    if not name:
+        raise ValueError("项目名称不能为空")
+    if len(name) > 80:
+        raise ValueError("项目名称不能超过 80 个字符")
+    try:
+        with history_db() as conn:
+            changed = conn.execute("UPDATE projects SET name=? WHERE id=? AND is_default=0", (name, project_id)).rowcount
+            if not changed:
+                raise ValueError("项目不存在")
+    except sqlite3.IntegrityError:
+        raise ValueError("已经存在同名项目")
+
+
+def delete_project(project_id):
+    if project_id == DEFAULT_PROJECT_ID:
+        raise ValueError("“未分类”项目不能删除")
+    with history_db() as conn:
+        exists = conn.execute("SELECT 1 FROM projects WHERE id=? AND is_default=0", (project_id,)).fetchone()
+        if not exists:
+            raise ValueError("项目不存在")
+        conn.execute("UPDATE history_records SET project_id=? WHERE project_id=?", (DEFAULT_PROJECT_ID, project_id))
+        conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
+    cfg = load_config()
+    if cfg.get("current_project_id") == project_id:
+        cfg["current_project_id"] = DEFAULT_PROJECT_ID
+        save_config(cfg)
+
+
+def move_history_records(record_ids, project_id):
+    with history_db() as conn:
+        if not conn.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+            raise ValueError("目标项目不存在")
+        regular = [item for item in record_ids if not str(item).startswith("legacy_")]
+        for chunk in _chunks(regular):
+            marks = ",".join("?" for _ in chunk)
+            conn.execute("UPDATE history_records SET project_id=? WHERE id IN (" + marks + ")", [project_id] + chunk)
+    for record_id in [item for item in record_ids if str(item).startswith("legacy_")]:
+        item = find_legacy_item(record_id)
+        if item:
+            params = {"prompt": "", "model": "", "size": ""}
+            create_history_record("unknown", params, [{"filename": item["filename"], "path": item["path"], "mime": guess_mime(item["filename"])}],
+                                  [], None, None, None, "", project_id=project_id, status="legacy", created_at=item["created_at"])
+
+
+class SHFILEOPSTRUCTW(ctypes.Structure):
+    _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT), ("pFrom", wintypes.LPCWSTR),
+                ("pTo", wintypes.LPCWSTR), ("fFlags", ctypes.c_ushort),
+                ("fAnyOperationsAborted", wintypes.BOOL), ("hNameMappings", ctypes.c_void_p),
+                ("lpszProgressTitle", wintypes.LPCWSTR)]
+
+
+def move_files_to_recycle_bin(paths):
+    existing = []
+    for path in paths:
+        if path and os.path.isfile(path):
+            existing.append(os.path.abspath(path))
+    if not existing:
+        return []
+    if os.name != "nt":
+        raise RuntimeError("当前系统不支持回收站操作")
+    source = "\0".join(existing) + "\0\0"
+    operation = SHFILEOPSTRUCTW(None, 3, source, None, 0x0040 | 0x0010 | 0x0400, False, None, None)
+    result = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(operation))
+    if result != 0 or operation.fAnyOperationsAborted:
+        raise RuntimeError("移入回收站失败或操作被取消（错误 %s）" % result)
+    return existing
+
+
+def referenced_asset_names():
+    assets, thumbs = set(), set()
+    with history_db() as conn:
+        rows = conn.execute("SELECT outputs_json, refs_json, mask_json FROM history_records").fetchall()
+    for row in rows:
+        _, asset_names, thumb_names = _paths_from_row(row)
+        assets.update(asset_names)
+        thumbs.update(thumb_names)
+    return assets, thumbs
+
+
+def cleanup_orphan_resources(use_recycle=True):
+    assets, thumbs = referenced_asset_names()
+    orphan_paths = []
+    for root, referenced in ((HISTORY_ASSET_DIR, assets), (HISTORY_THUMB_DIR, thumbs)):
+        if not os.path.isdir(root):
+            continue
+        for entry in os.scandir(root):
+            if entry.is_file() and entry.name not in referenced:
+                orphan_paths.append(entry.path)
+    released = sum(_file_size(path) for path in orphan_paths)
+    if orphan_paths:
+        if use_recycle:
+            move_files_to_recycle_bin(orphan_paths)
+        else:
+            for path in orphan_paths:
+                os.remove(path)
+    return {"file_count": len(orphan_paths), "bytes": released}
+
+
+def delete_history_records(record_ids, delete_files=False):
+    record_ids = [str(item) for item in record_ids]
+    deleted, output_paths = 0, []
+    regular = [item for item in record_ids if not item.startswith("legacy_")]
+    legacy_ids = [item for item in record_ids if item.startswith("legacy_")]
+    with history_db() as conn:
+        for chunk in _chunks(regular):
+            marks = ",".join("?" for _ in chunk)
+            rows = conn.execute("SELECT id, outputs_json FROM history_records WHERE id IN (" + marks + ")", chunk).fetchall()
+            for row in rows:
+                for item in _json_value(row["outputs_json"], []):
+                    if item.get("path"):
+                        output_paths.append(item["path"])
+            now = datetime.now().astimezone().isoformat(timespec="seconds")
+            for path in [item.get("path") for row in rows for item in _json_value(row["outputs_json"], []) if item.get("path")]:
+                conn.execute("INSERT OR REPLACE INTO hidden_paths(path, hidden_at) VALUES (?, ?)", (os.path.abspath(path), now))
+            deleted += conn.execute("DELETE FROM history_records WHERE id IN (" + marks + ")", chunk).rowcount
+        for record_id in legacy_ids:
+            item = find_legacy_item(record_id)
+            if item:
+                output_paths.append(item["path"])
+                conn.execute("INSERT OR REPLACE INTO hidden_paths(path, hidden_at) VALUES (?, ?)",
+                             (os.path.abspath(item["path"]), datetime.now().astimezone().isoformat(timespec="seconds")))
+                deleted += 1
+    released = sum(_file_size(path) for path in output_paths) if delete_files else 0
+    moved = move_files_to_recycle_bin(output_paths) if delete_files else []
+    orphans = cleanup_orphan_resources(use_recycle=True) if delete_files else {"file_count": 0, "bytes": 0}
+    return {"ok": True, "deleted": deleted, "files_moved": len(moved),
+            "released_bytes": released + orphans["bytes"], "orphan_files": orphans["file_count"]}
+
+
+def storage_stats():
+    output_paths, asset_paths, thumb_paths = set(), set(), set()
+    with history_db() as conn:
+        rows = conn.execute("SELECT outputs_json, refs_json, mask_json FROM history_records").fetchall()
+    for row in rows:
+        outputs, assets, thumbs = _paths_from_row(row)
+        output_paths.update(os.path.abspath(path) for path in outputs)
+        asset_paths.update(os.path.join(HISTORY_ASSET_DIR, name) for name in assets)
+        thumb_paths.update(os.path.join(HISTORY_THUMB_DIR, name) for name in thumbs)
+    cfg = load_config()
+    output_root = cfg.get("output_dir") or HISTORY_DIR_DEFAULT
+    if os.path.isdir(output_root):
+        try:
+            for entry in os.scandir(output_root):
+                if entry.is_file() and os.path.splitext(entry.name)[1].lower() in IMAGE_EXTENSIONS:
+                    output_paths.add(os.path.abspath(entry.path))
+        except OSError:
+            pass
+    if os.path.isdir(HISTORY_ASSET_DIR):
+        asset_paths.update(entry.path for entry in os.scandir(HISTORY_ASSET_DIR) if entry.is_file())
+    if os.path.isdir(HISTORY_THUMB_DIR):
+        thumb_paths.update(entry.path for entry in os.scandir(HISTORY_THUMB_DIR) if entry.is_file())
+    database_paths = [HISTORY_DB_PATH, HISTORY_DB_PATH + "-wal", HISTORY_DB_PATH + "-shm"]
+    categories = {
+        "outputs": sum(_file_size(path) for path in output_paths),
+        "assets": sum(_file_size(path) for path in asset_paths),
+        "thumbs": sum(_file_size(path) for path in thumb_paths),
+        "database": sum(_file_size(path) for path in database_paths),
+    }
+    categories["total"] = sum(categories.values())
+    try:
+        disk = shutil.disk_usage(os.path.abspath(output_root))
+        disk_free = disk.free
+    except OSError:
+        disk_free = None
+    threshold = int(cfg.get("storage_warning_bytes") or 0)
+    enabled = bool(cfg.get("storage_warning_enabled"))
+    return {"ok": True, "categories": categories, "warning_enabled": enabled,
+            "warning_bytes": threshold, "warning_triggered": enabled and threshold > 0 and categories["total"] >= threshold,
+            "disk_free": disk_free}
+
+
+def records_for_cleanup(project_id=None, before=None, status=None):
+    filters = {"project_id": project_id, "status": status}
+    listing = list_history(1, 1000000, filters)
+    records = listing["records"]
+    if before:
+        records = [item for item in records if (item.get("created_at") or "")[:10] < before]
+    return records
+
+
+def cleanup_preview(project_id=None, before=None, status=None):
+    records = records_for_cleanup(project_id, before, status)
+    total_bytes = 0
+    for item in records:
+        detail = get_history_detail(item["id"])
+        if detail:
+            total_bytes += sum(_file_size(output.get("path")) for output in detail.get("outputs", []))
+    return {"ok": True, "record_count": len(records), "output_count": sum(item.get("output_count", 0) for item in records),
+            "releasable_bytes": total_bytes, "ids": [item["id"] for item in records]}
+
+
+class GenerationFailure(Exception):
+    def __init__(self, message, status="failed", http_status=None, detail=None):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+        self.http_status = http_status
+        self.detail = detail
+
+
+def _estimated_total_seconds(model, size):
+    with history_db() as conn:
+        rows = conn.execute(
+            "SELECT elapsed FROM history_records WHERE status='success' AND model=? AND size=? AND elapsed IS NOT NULL "
+            "ORDER BY created_at DESC LIMIT 20", (model or "", size or "")
+        ).fetchall()
+    values = [float(row[0]) for row in rows if row[0] is not None and float(row[0]) > 0]
+    return round(sum(values) / len(values), 1) if values else None
+
+
+def _task_update(task_id, **changes):
+    if not task_id:
+        return
+    with TASKS_LOCK:
+        task = TASKS.get(task_id)
+        if not task:
+            return
+        task.update(changes)
+        task["updated_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def _error_text(value):
+    if isinstance(value, str):
+        return value
+    try:
+        return json.dumps(value, ensure_ascii=False)
+    except Exception:
+        return str(value)
+
+
+def perform_generation(payload, task_id=None):
+    cfg = load_config()
+    if not cfg.get("api_key"):
+        raise GenerationFailure("未配置 API Key（点右上角齿轮设置）", http_status=400)
+    mode = payload.get("mode", "generations")
+    params = payload.get("params", {}) or {}
+    images = payload.get("images", []) or []
+    mask = payload.get("mask")
+    project_id = payload.get("project_id") or cfg.get("current_project_id") or DEFAULT_PROJECT_ID
+    started_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    body_params = {"model": params.get("model") or cfg.get("model") or "gpt-image-2-ssvip"}
+    if params.get("prompt") is not None:
+        body_params["prompt"] = params["prompt"]
+    if params.get("n"):
+        body_params["n"] = int(params["n"])
+    if params.get("size"):
+        body_params["size"] = params["size"]
+    output_format = params.get("output_format")
+    if output_format:
+        body_params["output_format"] = output_format
+        if output_format in ("jpeg", "webp") and params.get("output_compression") is not None:
+            body_params["output_compression"] = int(params["output_compression"])
+    if params.get("quality"):
+        body_params["quality"] = params["quality"]
+    if params.get("moderation"):
+        body_params["moderation"] = params["moderation"]
+    _task_update(task_id, model=body_params.get("model"), size=body_params.get("size"),
+                 estimated_total=_estimated_total_seconds(body_params.get("model"), body_params.get("size")))
+
+    headers = {"Authorization": "Bearer " + cfg["api_key"]}
+    out_dir = cfg.get("output_dir") or HISTORY_DIR_DEFAULT
+    history_ref_bytes = []
+    history_mask_bytes = None
+    files = []
+    if mode == "edits":
+        _task_update(task_id, status="uploading", phase="uploading")
+        for image in images:
+            data, mime = image_bytes_from(image)
+            if data is None:
+                continue
+            name = image.get("name") or "image.png"
+            if "." not in name:
+                name += ".png"
+            files.append(("image", (name, data, mime or "image/png")))
+            history_ref_bytes.append({"data": data, "name": name, "mime": mime or "image/png"})
+        if mask:
+            mask_data, mask_mime = image_bytes_from(mask)
+            if mask_data:
+                mask_name = mask.get("name") or "mask.png"
+                files.append(("mask", (mask_name, mask_data, mask_mime or "image/png")))
+                history_mask_bytes = {"data": mask_data, "name": mask_name, "mime": mask_mime or "image/png"}
+        if not files:
+            raise GenerationFailure("图生图需要至少一张可读取的参考图", http_status=400)
+
+    history_refs = [save_history_asset(item["data"], item["name"], item["mime"]) for item in history_ref_bytes]
+    history_mask = None
+    if history_mask_bytes:
+        history_mask = save_history_asset(history_mask_bytes["data"], history_mask_bytes["name"], history_mask_bytes["mime"])
+
+    t0 = time.time()
+
+    def fail_and_record(message, status="failed", http_status=None, detail=None):
+        elapsed = round(time.time() - t0, 2)
+        error = {"message": message, "detail": detail, "http_status": http_status}
+        history_id = create_history_record(
+            mode, body_params, [], history_refs, history_mask, elapsed, None, cfg.get("api_url"),
+            project_id=project_id, status=status, error=error, task_id=task_id, created_at=started_at,
+        )
+        raise GenerationFailure(message, status=status, http_status=http_status, detail={"history_id": history_id, "raw": detail})
+
+    try:
+        _task_update(task_id, status="generating", phase="generating")
+        if mode == "edits":
+            response = requests.post(edits_url_from(cfg["api_url"]), headers=headers, data=body_params,
+                                     files=files, timeout=REQUEST_TIMEOUT)
+        else:
+            request_headers = dict(headers)
+            request_headers["Content-Type"] = "application/json"
+            response = requests.post(cfg["api_url"], headers=request_headers, json=body_params, timeout=REQUEST_TIMEOUT)
+    except requests.exceptions.Timeout:
+        fail_and_record("请求超时（超过 5 分钟）", status="timeout", http_status=504)
+    except Exception as exc:
+        fail_and_record("请求失败: " + str(exc), status="failed", http_status=502)
+
+    elapsed = round(time.time() - t0, 2)
+    if response.status_code != 200:
+        try:
+            response_error = response.json()
+        except Exception:
+            response_error = response.text[:1000]
+        fail_and_record("API 返回错误（HTTP %s）" % response.status_code, "failed", response.status_code, response_error)
+    try:
+        data = response.json()
+    except Exception:
+        fail_and_record("API 返回内容不是 JSON", "failed", 502, response.text[:1000])
+
+    _task_update(task_id, status="downloading", phase="downloading")
+    results, history_outputs = [], []
+    ext = body_params.get("output_format") or "png"
+    if ext == "jpeg":
+        ext = "jpg"
+    mime_map = {"png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"}
+    for item in data.get("data", []):
+        image_bytes = None
+        if item.get("b64_json"):
+            try:
+                image_bytes = base64.b64decode(item["b64_json"])
+            except Exception:
+                image_bytes = None
+        elif item.get("url"):
+            try:
+                image_bytes = fetch_url_to_bytes(item["url"])
+            except Exception as exc:
+                results.append({"error": "下载图片失败: " + str(exc)})
+                continue
+        if not image_bytes:
+            results.append({"error": "无图片数据"})
+            continue
+        _task_update(task_id, status="saving", phase="saving")
+        name, path = save_image_bytes(image_bytes, ext, out_dir)
+        digest = hashlib.sha256(image_bytes).hexdigest()
+        thumb = save_history_thumbnail(image_bytes, digest)
+        results.append({"dataUrl": build_data_url(image_bytes, mime_map.get(ext, "image/png")),
+                        "filename": name, "path": path})
+        history_outputs.append({"filename": name, "path": path, "mime": mime_map.get(ext, "image/png"), "thumb": thumb})
+    if not history_outputs:
+        fail_and_record("API 未返回可保存的图片", "failed", 502, results)
+    history_id = create_history_record(
+        mode, body_params, history_outputs, history_refs, history_mask, elapsed, data.get("usage"), cfg.get("api_url"),
+        project_id=project_id, status="success", task_id=task_id, created_at=started_at,
+    )
+    return {"ok": True, "images": results, "elapsed": elapsed, "usage": data.get("usage"), "history_id": history_id}
+
+
+def _active_task_count():
+    with TASKS_LOCK:
+        return sum(1 for task in TASKS.values() if task.get("status") not in ("success", "failed", "timeout"))
+
+
+def _task_snapshot(task, include_result=False):
+    snapshot = {key: value for key, value in task.items() if key not in ("payload", "result")}
+    started = task.get("started_monotonic") or time.monotonic()
+    snapshot["elapsed"] = round(time.monotonic() - started, 1) if task.get("status") not in ("success", "failed", "timeout") else task.get("elapsed", 0)
+    estimate = task.get("estimated_total")
+    snapshot["estimated_remaining"] = max(0, round(estimate - snapshot["elapsed"], 1)) if estimate else None
+    if include_result:
+        snapshot["result"] = task.get("result")
+    return snapshot
+
+
+def _run_task(task_id):
+    with TASKS_LOCK:
+        payload = TASKS[task_id]["payload"]
+    try:
+        result = perform_generation(payload, task_id)
+        _task_update(task_id, status="success", phase="success", result=result,
+                     history_id=result.get("history_id"), elapsed=result.get("elapsed", 0), finished_at=datetime.now().astimezone().isoformat(timespec="seconds"))
+    except GenerationFailure as exc:
+        detail = exc.detail if isinstance(exc.detail, dict) else {"raw": exc.detail}
+        _task_update(task_id, status=exc.status, phase=exc.status, error={"message": exc.message, "detail": detail},
+                     history_id=detail.get("history_id"), elapsed=round(time.monotonic() - TASKS[task_id]["started_monotonic"], 1),
+                     finished_at=datetime.now().astimezone().isoformat(timespec="seconds"))
+    except Exception as exc:
+        _task_update(task_id, status="failed", phase="failed", error={"message": "本地任务失败: " + str(exc)},
+                     elapsed=round(time.monotonic() - TASKS[task_id]["started_monotonic"], 1),
+                     finished_at=datetime.now().astimezone().isoformat(timespec="seconds"))
+    finally:
+        with TASKS_LOCK:
+            TASKS.get(task_id, {}).pop("payload", None)
+
+
+def create_generation_task(payload):
+    if _active_task_count() >= MAX_ACTIVE_TASKS:
+        raise ValueError("已有 %s 个任务正在处理，请等待其中一个完成" % MAX_ACTIVE_TASKS)
+    task_id = uuid.uuid4().hex
+    now = datetime.now().astimezone().isoformat(timespec="seconds")
+    task = {"id": task_id, "created_at": now, "updated_at": now, "status": "queued", "phase": "queued",
+            "detached": False, "payload": payload, "result": None, "error": None, "history_id": None,
+            "project_id": payload.get("project_id") or DEFAULT_PROJECT_ID, "prompt": str((payload.get("params") or {}).get("prompt") or "")[:200],
+            "started_monotonic": time.monotonic(), "estimated_total": None}
+    with TASKS_LOCK:
+        TASKS[task_id] = task
+        if len(TASKS) > 100:
+            finished = [item for item in TASKS.values() if item.get("status") in ("success", "failed", "timeout")]
+            for old in sorted(finished, key=lambda item: item.get("created_at", ""))[:-80]:
+                TASKS.pop(old["id"], None)
+    threading.Thread(target=_run_task, args=(task_id,), daemon=True).start()
+    return _task_snapshot(task)
+
+
+def list_tasks():
+    with TASKS_LOCK:
+        tasks = [_task_snapshot(task) for task in TASKS.values()]
+    tasks.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+    return {"ok": True, "tasks": tasks[:50], "active": sum(item["status"] not in ("success", "failed", "timeout") for item in tasks),
+            "max_active": MAX_ACTIVE_TASKS}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    server_version = "shengtu-tool/2.0"
+    server_version = "shengtu-tool/2.1.3"
 
     def log_message(self, *args):
         pass
@@ -442,6 +1088,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json({"ok": True, "pil": HAS_PIL})
         elif path == "/api/models":
             self._handle_models()
+        elif path == "/api/projects":
+            self._send_json(list_projects())
+        elif path == "/api/storage":
+            self._send_json(storage_stats())
+        elif path == "/api/cleanup/preview":
+            query = parse_qs(parsed.query)
+            self._send_json(cleanup_preview(query.get("project_id", [None])[0], query.get("before", [None])[0], query.get("status", [None])[0]))
+        elif path == "/api/tasks":
+            self._send_json(list_tasks())
+        elif path.startswith("/api/tasks/"):
+            task_id = path.rsplit("/", 1)[-1]
+            with TASKS_LOCK:
+                task = TASKS.get(task_id)
+                snapshot = _task_snapshot(task, include_result=True) if task else None
+            if snapshot:
+                self._send_json({"ok": True, "task": snapshot})
+            else:
+                self._send_json({"ok": False, "error": "任务不存在"}, 404)
         elif path == "/api/history":
             query = parse_qs(parsed.query)
             try:
@@ -449,7 +1113,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 limit = max(1, min(60, int(query.get("limit", ["24"])[0])))
             except ValueError:
                 page, limit = 1, 24
-            self._send_json(list_history(page, limit))
+            filters = {key: query.get(key, [None])[0] for key in ("project_id", "date_from", "date_to", "model", "status")}
+            self._send_json(list_history(page, limit, filters))
         elif path.startswith("/api/history/thumb/"):
             self._serve_history_asset(HISTORY_THUMB_DIR, path.rsplit("/", 1)[-1])
         elif path.startswith("/api/history/asset/"):
@@ -483,6 +1148,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+        self.send_header("Pragma", "no-cache")
         self.end_headers()
         self.wfile.write(body)
 
@@ -536,6 +1203,63 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/config":
             self._handle_config(payload)
+        elif path == "/api/projects":
+            try:
+                project_id = create_project(payload.get("name"))
+                self._send_json({"ok": True, "project_id": project_id})
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif path == "/api/projects/rename":
+            try:
+                rename_project(payload.get("id"), payload.get("name"))
+                self._send_json({"ok": True})
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif path == "/api/projects/delete":
+            try:
+                delete_project(payload.get("id"))
+                self._send_json({"ok": True})
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif path == "/api/history/move":
+            try:
+                move_history_records(payload.get("ids") or [], payload.get("project_id") or DEFAULT_PROJECT_ID)
+                self._send_json({"ok": True})
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+        elif path == "/api/history/delete":
+            try:
+                self._send_json(delete_history_records(payload.get("ids") or [], bool(payload.get("delete_files"))))
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 500)
+        elif path == "/api/cleanup":
+            preview = cleanup_preview(payload.get("project_id"), payload.get("before"), payload.get("status"))
+            try:
+                self._send_json(delete_history_records(preview["ids"], bool(payload.get("delete_files"))))
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 500)
+        elif path == "/api/storage/orphans":
+            try:
+                result = cleanup_orphan_resources(use_recycle=True)
+                result["ok"] = True
+                self._send_json(result)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 500)
+        elif path == "/api/tasks":
+            try:
+                self._send_json({"ok": True, "task": create_generation_task(payload)}, 202)
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 429)
+        elif path.startswith("/api/tasks/") and path.endswith("/detach"):
+            task_id = path.split("/")[-2]
+            with TASKS_LOCK:
+                task = TASKS.get(task_id)
+                if task:
+                    task["detached"] = True
+            if task:
+                self._send_json({"ok": True})
+            else:
+                self._send_json({"ok": False, "error": "任务不存在"}, 404)
         elif path == "/api/generate":
             self._handle_generate(payload)
         elif path == "/api/pick-folder":
@@ -793,7 +1517,7 @@ def main():
     st = threading.Thread(target=server.serve_forever, daemon=True)
     st.start()
     if not os.environ.get("NO_BROWSER"):
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.8, lambda: launch_app_window(url + "?v=2.1.3")).start()
     try:
         run_picker_on_main()
     except KeyboardInterrupt:

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>生图工具</title>
+<title>生图工具 2.1.3</title>
 <style>
 :root{
   --bg:#0f1115; --card:#1a1d24; --card2:#22262f; --border:#2d323d; --txt:#e6e8eb;
@@ -26,12 +26,13 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft
 .header h1{font-size:18px;margin:0;font-weight:600}
 .header .sub{color:var(--muted);font-size:12px;margin-top:2px}
 .btn{background:var(--card2);color:var(--txt);border:1px solid var(--border);padding:7px 14px;border-radius:8px;cursor:pointer;font-size:13px}
+a.btn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .btn:hover{border-color:var(--accent)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 .btn-primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .btn-primary:hover{background:var(--accent2)}
 .btn-ghost{background:transparent}
-.icon-btn{background:var(--card2);border:1px solid var(--border);width:34px;height:34px;border-radius:8px;cursor:pointer;font-size:16px;color:var(--txt)}
+.icon-btn{background:var(--card2);border:1px solid var(--border);width:34px;height:34px;border-radius:8px;cursor:pointer;font-size:16px;color:var(--txt);display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:14px;margin-bottom:12px}
 .row{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
 label{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
@@ -102,7 +103,23 @@ pre{background:var(--pre);border:1px solid var(--border);border-radius:8px;paddi
 .history-images img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:8px;border:1px solid var(--border);cursor:zoom-in;background:var(--card2)}
 .history-empty{text-align:center;color:var(--muted);padding:50px 10px}
 .legacy-badge{display:inline-block;padding:2px 6px;border-radius:999px;background:var(--card2);color:var(--muted);font-size:10px}
-@media(max-width:640px){.grid8{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}.history-grid{grid-template-columns:1fr}.theme-select{min-width:78px}.header-actions{gap:5px}}
+.badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:var(--card2);font-size:10px;color:var(--muted)}
+.badge.success{color:var(--ok);background:rgba(62,207,142,.12)}.badge.failed,.badge.timeout{color:var(--err);background:rgba(255,92,92,.12)}.badge.active{color:var(--accent);background:rgba(79,140,255,.12)}
+.project-bar{display:grid;grid-template-columns:minmax(180px,1fr) auto;gap:8px;margin-bottom:12px;padding:10px 12px;background:var(--card);border:1px solid var(--border);border-radius:var(--radius);align-items:end}
+.history-filters{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:7px;margin-bottom:8px}.history-actions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.history-card{position:relative}.history-check{position:absolute;left:7px;top:7px;z-index:2;width:18px;height:18px;accent-color:var(--accent)}
+.date-group{grid-column:1/-1;font-weight:600;font-size:12px;color:var(--muted);padding:8px 2px 0;border-bottom:1px solid var(--border)}
+.modal-backdrop{position:fixed;inset:0;background:var(--overlay);z-index:149;display:none;align-items:center;justify-content:center;padding:16px}.modal-backdrop.open{display:flex}
+.modal-backdrop:target{display:flex}
+.modal{width:min(640px,96vw);max-height:90vh;overflow:auto;background:var(--bg);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow)}
+.modal-head{display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-bottom:1px solid var(--border);background:var(--card)}.modal-head h2{font-size:16px;margin:0}.modal-body{padding:14px}
+.project-row,.task-row,.storage-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--border)}.project-row:last-child,.task-row:last-child,.storage-row:last-child{border-bottom:0}
+.grow{flex:1;min-width:0}.truncate{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.button-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.task-card{background:var(--card);border:1px solid var(--border);border-radius:9px;padding:10px;margin-bottom:8px}.task-line{display:flex;justify-content:space-between;gap:8px}.task-progress{height:4px;overflow:hidden;border-radius:3px;background:var(--card2);margin-top:8px}.task-progress i{display:block;width:42%;height:100%;background:var(--accent);animation:indeterminate 1.2s ease-in-out infinite}
+@keyframes indeterminate{0%{transform:translateX(-120%)}100%{transform:translateX(260%)}}
+.toast{position:fixed;right:16px;bottom:16px;z-index:300;max-width:380px;padding:11px 14px;border-radius:9px;background:var(--card);border:1px solid var(--border);box-shadow:var(--shadow);display:none}.toast.open{display:block}
+.storage-total{font-size:24px;font-weight:600}.danger{color:var(--err)}.btn-danger{color:#fff;background:#b93b3b;border-color:#b93b3b}.btn-danger:hover{background:#9f3030}
+@media(max-width:640px){.grid8{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}.history-grid{grid-template-columns:1fr}.theme-select{min-width:78px}.header-actions{gap:5px}.history-filters{grid-template-columns:1fr 1fr}.project-bar{grid-template-columns:1fr}.header-actions .btn{padding:7px 9px}.header{align-items:flex-start}}
 
 </style>
 </head>
@@ -110,7 +127,7 @@ pre{background:var(--pre);border:1px solid var(--border);border-radius:8px;paddi
 <div class="wrap">
   <div class="header">
     <div>
-      <h1>生图工具</h1>
+      <h1>生图工具 2.1.3</h1>
       <div class="sub" id="modeSub">文生图模式</div>
     </div>
     <div class="header-actions">
@@ -120,6 +137,8 @@ pre{background:var(--pre);border:1px solid var(--border);border-radius:8px;paddi
         <option value="dark">夜间</option>
       </select>
       <button class="btn" id="historyBtn" type="button">历史</button>
+      <a class="btn" id="tasksBtn" href="#tasksModal" onclick="openModal('tasksModal')">任务 <span id="taskBadge"></span></a>
+      <a class="btn" id="storageBtn" href="#storageModal" onclick="openModal('storageModal');loadStorage()">存储</a>
       <button class="icon-btn" id="gearBtn" title="API 配置"><span class="gear">⚙</span></button>
     </div>
   </div>
@@ -151,6 +170,14 @@ pre{background:var(--pre);border:1px solid var(--border);border-radius:8px;paddi
     <div class="row" style="margin-top:10px;justify-content:flex-end">
       <button class="btn btn-primary" id="saveCfgBtn" type="button">保存配置</button>
     </div>
+  </div>
+
+  <div class="project-bar">
+    <div>
+      <label>当前项目（新生成内容将归入此项目）</label>
+      <select id="currentProject"><option value="uncategorized">未分类</option></select>
+    </div>
+    <a class="btn" id="manageProjectsBtn" href="#projectsModal" onclick="renderProjectList();openModal('projectsModal')">管理项目</a>
   </div>
 
   <div class="card">
@@ -280,6 +307,21 @@ pre{background:var(--pre);border:1px solid var(--border);border-radius:8px;paddi
         <span class="hint" id="historyCount">正在加载…</span>
         <button class="btn" id="historyRefreshBtn" type="button">刷新</button>
       </div>
+      <div class="history-filters">
+        <select id="historyProjectFilter" title="按项目筛选"><option value="">全部项目</option></select>
+        <select id="historyStatusFilter" title="按状态筛选">
+          <option value="">全部状态</option><option value="success">成功</option><option value="failed">失败</option><option value="timeout">超时</option><option value="legacy">仅图片</option>
+        </select>
+        <select id="historyModelFilter" title="按模型筛选"><option value="">全部模型</option></select>
+        <input type="date" id="historyDateFrom" title="开始日期">
+        <input type="date" id="historyDateTo" title="结束日期">
+        <button class="btn" id="historyFilterBtn" type="button">筛选</button>
+      </div>
+      <div class="history-actions">
+        <button class="btn" id="historySelectAllBtn" type="button">全选本页</button>
+        <button class="btn" id="historyMoveBtn" type="button">移动到项目</button>
+        <button class="btn btn-danger" id="historyDeleteBtn" type="button">清除所选</button>
+      </div>
       <div class="history-grid" id="historyGrid"></div>
       <div class="history-toolbar" id="historyPager" style="margin-top:12px"></div>
     </div>
@@ -292,11 +334,42 @@ pre{background:var(--pre);border:1px solid var(--border);border-radius:8px;paddi
     </div>
   </div>
 </aside>
+<div class="modal-backdrop" id="projectsModal">
+  <div class="modal"><div class="modal-head"><h2>项目管理</h2><a class="icon-btn modal-close" href="#" onclick="closeModal(this)" aria-label="关闭">×</a></div>
+    <div class="modal-body"><div class="row"><input id="newProjectName" type="text" maxlength="80" placeholder="输入新项目名称"><button class="btn btn-primary" id="createProjectBtn" type="button">新建项目</button></div><div id="projectList" style="margin-top:12px"></div></div>
+  </div>
+</div>
+<div class="modal-backdrop" id="tasksModal">
+  <div class="modal"><div class="modal-head"><h2>生成任务</h2><a class="icon-btn modal-close" href="#" onclick="closeModal(this)" aria-label="关闭">×</a></div>
+    <div class="modal-body"><div class="hint" style="margin-bottom:10px">最多同时处理 3 个任务。停止等待不会撤回 API 请求，也不能保证停止计费。</div><div id="taskList"></div></div>
+  </div>
+</div>
+<div class="modal-backdrop" id="storageModal">
+  <div class="modal"><div class="modal-head"><h2>存储管理</h2><a class="icon-btn modal-close" href="#" onclick="closeModal(this)" aria-label="关闭">×</a></div>
+    <div class="modal-body">
+      <div class="storage-total" id="storageTotal">—</div><div class="hint">软件管理内容的总占用</div><div id="storageBreakdown" style="margin-top:12px"></div>
+      <div class="card" style="margin-top:14px">
+        <label><input type="checkbox" id="storageWarningEnabled"> 启用磁盘占用量提醒</label>
+        <div class="row"><input type="number" id="storageWarningGB" min="0.1" step="0.1" value="10" style="max-width:150px"><span>GB</span><button class="btn" id="saveStorageWarningBtn" type="button">保存提醒设置</button></div>
+        <div class="hint">达到你设置的占用量后提醒，不会自动删除任何文件。</div>
+      </div>
+      <div class="card">
+        <label>按项目和日期清理</label>
+        <div class="two"><select id="cleanupProject"><option value="">全部项目</option></select><input type="date" id="cleanupBefore" title="清除此日期之前的内容"></div>
+        <div class="row" style="margin-top:7px"><button class="btn cleanup-days" data-days="7" type="button">7天前</button><button class="btn cleanup-days" data-days="30" type="button">30天前</button><button class="btn cleanup-days" data-days="90" type="button">90天前</button></div>
+        <div class="hint">日期留空表示该项目的全部历史。清理前会先预估记录数量和可释放空间。</div>
+        <div class="row" style="margin-top:8px"><button class="btn" id="cleanupPreviewBtn" type="button">预估清理范围</button><button class="btn" id="cleanOrphansBtn" type="button">清理无引用资源</button></div>
+        <div id="cleanupPreview" class="hint" style="margin-top:8px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
 <script>
 const RESOLUTIONS=[["1k","1K"],["2k","2K"],["4k","4K"],["custom","自定义"]];
 const RATIOS=[["16:9","16:9"],["9:16","9:16"],["1:1","1:1"],["4:3","4:3"],["3:4","3:4"]];
 const SIZE_PRESETS={
-  "1k":{"16:9":"1024x576","9:16":"576x1024","1:1":"1024x1024","4:3":"1024x768","3:4":"768x1024"},
+  "1k":{"16:9":"1280x720","9:16":"720x1280","1:1":"1024x1024","4:3":"1024x768","3:4":"768x1024"},
   "2k":{"16:9":"2048x1152","9:16":"1152x2048","1:1":"2048x2048","4:3":"2048x1536","3:4":"1536x2048"},
   "4k":{"16:9":"3840x2160","9:16":"2160x3840","1:1":"2880x2880","4:3":"3264x2448","3:4":"2448x3264"}
 };
@@ -304,7 +377,8 @@ const FMTS=[["png","PNG"],["jpeg","JPEG"],["webp","WEBP"]];
 const QUALS=[["auto","Auto"],["high","High"],["medium","Medium"],["low","Low"]];
 const DEFAULT_MODEL="gpt-image-2-ssvip";
 let refImages=[], maskImage=null, generating=false, lastBody=null;
-let historyPage=1, currentHistory=null;
+let historyPage=1, currentHistory=null, projects=[], selectedHistory=new Set();
+let foregroundTaskId=null, taskPollTimer=null, lastTaskStates=new Map(), cleanupPreviewIds=[];
 
 function val(id){const el=document.getElementById(id);return el?el.value:""}
 function setVal(id,v){const el=document.getElementById(id);if(el)el.value=v||""}
@@ -502,7 +576,7 @@ function populateModels(ids, prefer){
   co.value="__custom__"; co.textContent="自定义...";
   sel.appendChild(co);
   if(found){sel.value=want}
-  else if(want&&want!==DEFAULT_MODEL){
+  else if(want){
     sel.value="__custom__";
     document.getElementById("modelCustomWrap").classList.remove("collapsed");
     setVal("modelCustom",want);
@@ -544,6 +618,9 @@ async function loadConfig(){
   const r=await fetch("/api/config");const c=await r.json();
   setVal("api_url",c.api_url);setVal("api_key",c.api_key);setVal("cfg_model",c.model);setVal("output_dir",c.output_dir);
   applyTheme(c.theme||"system");
+  document.getElementById("storageWarningEnabled").checked=!!c.storage_warning_enabled;
+  document.getElementById("storageWarningGB").value=((Number(c.storage_warning_bytes)||10737418240)/1073741824).toFixed(1);
+  await loadProjects(c.current_project_id||"uncategorized");
   updatePreview();
   if(c.api_key){await fetchModels(true, c.model||DEFAULT_MODEL)}
   else{populateModels([DEFAULT_MODEL],DEFAULT_MODEL)}
@@ -591,6 +668,17 @@ function renderResults(images,elapsed,historyId){
 function formatHistoryTime(value){
   try{return new Date(value).toLocaleString("zh-CN",{hour12:false})}catch(e){return value||""}
 }
+function formatHistoryDay(value){
+  const d=new Date(value),today=new Date(),yesterday=new Date();yesterday.setDate(today.getDate()-1);
+  const key=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,"0")}-${String(x.getDate()).padStart(2,"0")}`;
+  if(key(d)===key(today))return "今天";if(key(d)===key(yesterday))return "昨天";return d.toLocaleDateString("zh-CN");
+}
+function projectName(id){return (projects.find(project=>project.id===id)||{name:"未分类"}).name}
+function statusBadge(status){
+  const labels={success:"成功",failed:"失败",timeout:"超时",legacy:"仅图片",queued:"等待中",uploading:"上传参考图",generating:"模型生成中",downloading:"下载结果",saving:"保存结果"};
+  const cls=status==="success"?"success":status==="failed"||status==="timeout"?status:"active";
+  return `<span class="badge ${cls}">${labels[status]||status||"未知"}</span>`;
+}
 function openHistory(){
   document.getElementById("historyDrawer").classList.add("open");
   document.getElementById("historyBackdrop").classList.add("open");
@@ -609,16 +697,25 @@ async function loadHistory(page){
   const grid=document.getElementById("historyGrid"),count=document.getElementById("historyCount"),pager=document.getElementById("historyPager");
   grid.innerHTML='<div class="history-empty">正在加载历史记录…</div>';pager.innerHTML="";
   try{
-    const r=await fetch(`/api/history?page=${historyPage}&limit=24`),d=await r.json();
+    const query=new URLSearchParams({page:historyPage,limit:24});
+    [["project_id",val("historyProjectFilter")],["status",val("historyStatusFilter")],["model",val("historyModelFilter")],["date_from",val("historyDateFrom")],["date_to",val("historyDateTo")]].forEach(([k,v])=>{if(v)query.set(k,v)});
+    const r=await fetch(`/api/history?${query}`),d=await r.json();
     if(!d.ok)throw new Error(d.error||"读取失败");
     count.textContent=`共 ${d.total} 条记录`;
+    const modelFilter=document.getElementById("historyModelFilter"),selectedModel=modelFilter.value;
+    modelFilter.innerHTML='<option value="">全部模型</option>'+d.models.map(model=>`<option value="${esc(model)}">${esc(model)}</option>`).join("");modelFilter.value=selectedModel;
     if(!d.records.length){grid.innerHTML='<div class="history-empty">还没有生成记录</div>';return}
+    let lastDay="";
     grid.innerHTML=d.records.map(item=>{
+      const day=(item.created_at||"").slice(0,10),group=day!==lastDay?`<div class="date-group">${esc(formatHistoryDay(item.created_at))}</div>`:"";lastDay=day;
       const thumb=item.thumbnail?`<img src="${esc(item.thumbnail)}" loading="lazy" alt="历史图片">`:'<div class="history-placeholder">无缩略图</div>';
-      const prompt=item.prompt||"旧图片：没有可用的生成参数";
-      return `<div class="history-card" data-id="${esc(item.id)}">${thumb}<div class="history-card-info"><div class="history-prompt">${esc(prompt)}</div><div class="history-meta">${esc(formatHistoryTime(item.created_at))}<br>${esc(item.model||item.size||"")}${item.legacy?' · <span class="legacy-badge">仅图片</span>':''}</div></div></div>`;
+      const prompt=item.prompt||(item.status==="failed"||item.status==="timeout"?"生成未完成":"旧图片：没有可用的生成参数");
+      return group+`<div class="history-card" data-id="${esc(item.id)}"><input class="history-check" type="checkbox" ${selectedHistory.has(item.id)?"checked":""}>${thumb}<div class="history-card-info"><div class="history-prompt">${esc(prompt)}</div><div class="history-meta">${esc(formatHistoryTime(item.created_at))}<br>${esc(projectName(item.project_id))} · ${statusBadge(item.status)} ${esc(item.model||item.size||"")}</div></div></div>`;
     }).join("");
-    grid.querySelectorAll(".history-card").forEach(card=>card.onclick=()=>showHistoryDetail(card.dataset.id));
+    grid.querySelectorAll(".history-card").forEach(card=>{
+      card.onclick=()=>showHistoryDetail(card.dataset.id);
+      const checkbox=card.querySelector(".history-check");checkbox.onclick=e=>e.stopPropagation();checkbox.onchange=()=>checkbox.checked?selectedHistory.add(card.dataset.id):selectedHistory.delete(card.dataset.id);
+    });
     const pages=Math.max(1,Math.ceil(d.total/d.limit));
     pager.innerHTML=`<button class="btn" id="historyPrevBtn" ${d.page<=1?"disabled":""}>上一页</button><span class="hint">${d.page} / ${pages}</span><button class="btn" id="historyNextBtn" ${d.page>=pages?"disabled":""}>下一页</button>`;
     document.getElementById("historyPrevBtn").onclick=()=>loadHistory(historyPage-1);
@@ -636,24 +733,29 @@ async function showHistoryDetail(id){
 }
 function renderHistoryDetail(record){
   const box=document.getElementById("historyDetail"),p=record.params||{};
-  document.getElementById("historyReuseBtn").disabled=!!record.legacy;
+  document.getElementById("historyReuseBtn").disabled=!!record.legacy||record.status==="legacy";
   const outputs=(record.outputs||[]).map(item=>`<img src="${esc(item.thumbnail||item.url)}" data-full="${esc(item.url)}" alt="${esc(item.filename)}" title="${esc(item.filename)}">`).join("");
   const refs=(record.references||[]).map(item=>`<img src="${esc(item.thumbnail||item.url)}" data-full="${esc(item.url)}" alt="${esc(item.name)}" title="${esc(item.name)}">`).join("");
   const mask=record.mask?`<img src="${esc(record.mask.thumbnail||record.mask.url)}" data-full="${esc(record.mask.url)}" alt="Mask">`:"";
   const meta=[
-    ["生成时间",formatHistoryTime(record.created_at)],["模式",record.mode==="edits"?"图生图":"文生图"],
+    ["生成时间",formatHistoryTime(record.created_at)],["项目",projectName(record.project_id)],["状态",({success:"成功",failed:"失败",timeout:"超时",legacy:"仅图片"})[record.status]||record.status],["模式",record.mode==="edits"?"图生图":"文生图"],
     ["模型",record.model],["尺寸",record.size],["数量",p.n],["Quality",p.quality],
     ["格式",p.output_format],["Compression",p.output_compression],["Moderation",p.moderation],
     ["耗时",record.elapsed!=null?record.elapsed+" 秒":""],["API",record.api_host]
   ].filter(item=>item[1]!==undefined&&item[1]!==null&&item[1]!=="");
   box.innerHTML=`
     ${record.legacy?'<div class="status ok">这是升级前保存的旧图片，没有 Prompt 与生成参数，无法一键复用。</div>':''}
+    ${record.error?`<div class="status err">${esc(record.error.message||"生成失败")}<details><summary>查看错误详情</summary><pre>${esc(JSON.stringify(record.error.detail||record.error,null,2))}</pre></details></div>`:""}
     <div class="history-section"><h3>生成图片</h3><div class="history-images">${outputs||'<div class="history-empty">图片文件已移动或删除</div>'}</div></div>
     <div class="history-section"><h3>Prompt</h3><div class="prompt-box">${esc(record.prompt||"无可用 Prompt")}</div></div>
     <div class="history-section"><h3>生成参数</h3><div class="meta-grid">${meta.map(item=>`<div class="k">${esc(item[0])}</div><div>${esc(item[1])}</div>`).join("")}</div></div>
     ${refs?`<div class="history-section"><h3>参考图</h3><div class="history-images">${refs}</div></div>`:""}
-    ${mask?`<div class="history-section"><h3>Mask</h3><div class="history-images">${mask}</div></div>`:""}`;
+    ${mask?`<div class="history-section"><h3>Mask</h3><div class="history-images">${mask}</div></div>`:""}
+    <div class="history-actions">${record.status==="failed"||record.status==="timeout"?'<button class="btn btn-primary" id="detailRetryBtn" type="button">复用参数并重试</button>':""}<button class="btn" id="detailMoveBtn" type="button">移动项目</button><button class="btn btn-danger" id="detailDeleteBtn" type="button">清除此记录</button></div>`;
   box.querySelectorAll(".history-images img").forEach(img=>img.onclick=()=>{document.getElementById("overlayImg").src=img.dataset.full||img.src;document.getElementById("overlay").style.display="flex"});
+  document.getElementById("detailMoveBtn").onclick=()=>moveSelectedHistory([record.id]);
+  document.getElementById("detailDeleteBtn").onclick=()=>deleteSelectedHistory([record.id]);
+  const retry=document.getElementById("detailRetryBtn");if(retry)retry.onclick=()=>{if(confirm("将恢复这条失败任务的全部参数并重新提交生成。重新提交可能产生费用，是否继续？")){reuseHistory();generate()}};
 }
 function selectModelForReuse(model){
   const sel=document.getElementById("model"),exists=[...sel.options].some(option=>option.value===model);
@@ -675,7 +777,7 @@ function applyHistorySize(size){
   if(match){chooseRadio("resolution","custom");setVal("sizeW",match[1]);setVal("sizeH",match[2]);validateCustomSize()}
 }
 function reuseHistory(){
-  if(!currentHistory||currentHistory.legacy)return;
+  if(!currentHistory||currentHistory.legacy||currentHistory.status==="legacy")return;
   const p=currentHistory.params||{};
   setVal("prompt",p.prompt||currentHistory.prompt);document.getElementById("prompt").dispatchEvent(new Event("input",{bubbles:true}));
   if(p.model)selectModelForReuse(p.model);
@@ -687,6 +789,7 @@ function reuseHistory(){
   if(p.output_compression!=null){setVal("compression",p.output_compression);document.getElementById("compVal").textContent=p.output_compression}
   refImages=(currentHistory.references||[]).map(item=>({name:item.name,url:item.url}));
   maskImage=currentHistory.mask?{name:currentHistory.mask.name,url:currentHistory.mask.url}:null;
+  if(currentHistory.project_id){setVal("currentProject",currentHistory.project_id);saveCurrentProject()}
   renderRef();renderMask();updateModeSub();updateParamHint();updatePreview();
   closeHistory();window.scrollTo({top:0,behavior:"smooth"});
 }
@@ -705,6 +808,73 @@ function handlePaste(e){
   if(added){e.preventDefault()}
 }
 
+async function apiPost(url,body){
+  const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+  const data=await response.json();if(!data.ok)throw new Error(typeof data.error==="string"?data.error:JSON.stringify(data.error));return data;
+}
+function showToast(message){const toast=document.getElementById("toast");toast.textContent=message;toast.classList.add("open");setTimeout(()=>toast.classList.remove("open"),6000)}
+function openModal(id){document.getElementById(id).classList.add("open")}
+function closeModal(element){(typeof element==="string"?document.getElementById(element):element.closest(".modal-backdrop")).classList.remove("open")}
+function fillProjectSelect(element,includeAll=false,selected){
+  element.innerHTML=(includeAll?'<option value="">全部项目</option>':"")+projects.map(project=>`<option value="${esc(project.id)}">${esc(project.name)}</option>`).join("");
+  if(selected&&projects.some(project=>project.id===selected))element.value=selected;
+}
+async function loadProjects(preferred){
+  const response=await fetch("/api/projects"),data=await response.json();if(!data.ok)return;
+  projects=data.projects;
+  const current=document.getElementById("currentProject"),old=preferred||current.value||"uncategorized";fillProjectSelect(current,false,old);
+  fillProjectSelect(document.getElementById("historyProjectFilter"),true,document.getElementById("historyProjectFilter").value);
+  fillProjectSelect(document.getElementById("cleanupProject"),true,document.getElementById("cleanupProject").value);
+  renderProjectList();
+}
+function renderProjectList(){
+  const box=document.getElementById("projectList");
+  box.innerHTML=projects.map(project=>`<div class="project-row" data-id="${esc(project.id)}"><div class="grow"><div class="truncate">${esc(project.name)}</div><div class="hint">${project.record_count} 条记录 · ${formatBytes(project.bytes)}${project.latest_at?` · 最近 ${esc(formatHistoryTime(project.latest_at))}`:""}</div></div><div class="button-row">${project.is_default?'<span class="badge">系统项目</span>':'<button class="btn rename-project" type="button">重命名</button><button class="btn btn-danger delete-project" type="button">删除</button>'}</div></div>`).join("");
+  box.querySelectorAll(".rename-project").forEach(button=>button.onclick=async()=>{const row=button.closest(".project-row"),project=projects.find(item=>item.id===row.dataset.id),name=prompt("输入新的项目名称",project.name);if(name===null)return;try{await apiPost("/api/projects/rename",{id:project.id,name});await loadProjects(project.id);loadHistory(1)}catch(e){alert(e.message)}});
+  box.querySelectorAll(".delete-project").forEach(button=>button.onclick=async()=>{const row=button.closest(".project-row"),project=projects.find(item=>item.id===row.dataset.id);if(!confirm(`删除项目“${project.name}”？\n\n历史记录会转入“未分类”，图片文件不会删除。`))return;try{await apiPost("/api/projects/delete",{id:project.id});await loadProjects("uncategorized");loadHistory(1)}catch(e){alert(e.message)}});
+}
+async function createProject(){const name=val("newProjectName");try{const data=await apiPost("/api/projects",{name});setVal("newProjectName","");await loadProjects(data.project_id);setVal("currentProject",data.project_id)}catch(e){alert(e.message)}}
+async function saveCurrentProject(){await apiPost("/api/config",{current_project_id:val("currentProject")})}
+async function moveSelectedHistory(ids){
+  ids=ids||[...selectedHistory];if(!ids.length){alert("请先选择历史记录");return}
+  const names=projects.map((project,index)=>`${index+1}. ${project.name}`).join("\n"),answer=prompt("输入目标项目的序号：\n"+names,"1");if(answer===null)return;
+  const project=projects[Number(answer)-1];if(!project){alert("项目序号无效");return}
+  try{await apiPost("/api/history/move",{ids,project_id:project.id});selectedHistory.clear();await loadProjects(val("currentProject"));showHistoryList();loadHistory(1);showToast(`已移动到“${project.name}”`)}catch(e){alert(e.message)}
+}
+async function deleteSelectedHistory(ids){
+  ids=ids||[...selectedHistory];if(!ids.length){alert("请先选择历史记录");return}
+  if(!confirm(`确定清除所选的 ${ids.length} 条历史记录吗？\n\n下一步可选择是否同时删除图片文件。`))return;
+  const deleteFiles=confirm("是否同时删除对应的生成图片？\n\n选择“确定”：记录和图片一起清理，图片移入 Windows 回收站。\n选择“取消”：仅清除历史记录，保留图片文件。");
+  try{const data=await apiPost("/api/history/delete",{ids,delete_files:deleteFiles});selectedHistory.clear();showHistoryList();await loadHistory(1);await loadProjects(val("currentProject"));showToast(deleteFiles?`已清除 ${data.deleted} 条记录，文件已移入回收站`:`已清除 ${data.deleted} 条记录，图片仍保留`)}catch(e){alert(e.message)}
+}
+function formatBytes(bytes){bytes=Number(bytes)||0;if(bytes<1024)return bytes+" B";const units=["KB","MB","GB","TB"];let value=bytes/1024,index=0;while(value>=1024&&index<units.length-1){value/=1024;index++}return value.toFixed(value>=10?1:2)+" "+units[index]}
+async function loadStorage(){
+  const response=await fetch("/api/storage"),data=await response.json();if(!data.ok)return;
+  const c=data.categories;document.getElementById("storageTotal").textContent=formatBytes(c.total);
+  document.getElementById("storageBreakdown").innerHTML=[["生成图片",c.outputs],["参考图与 Mask",c.assets],["缩略图",c.thumbs],["历史数据库",c.database],["当前磁盘剩余",data.disk_free]].map(([name,size])=>`<div class="storage-row"><span>${name}</span><strong>${size==null?"无法读取":formatBytes(size)}</strong></div>`).join("");
+  document.getElementById("storageWarningEnabled").checked=data.warning_enabled;document.getElementById("storageWarningGB").value=(data.warning_bytes/1073741824).toFixed(1);
+  return data;
+}
+async function checkStorageWarning(notify){const data=await loadStorage();if(data&&data.warning_triggered&&notify)showToast(`存储空间已使用 ${formatBytes(data.categories.total)}，达到你设置的 ${formatBytes(data.warning_bytes)} 提醒值。系统不会自动删除文件。`)}
+async function saveStorageWarning(){const gb=Number(val("storageWarningGB"));if(!Number.isFinite(gb)||gb<0.1){alert("提醒值至少为 0.1 GB");return}try{await apiPost("/api/config",{storage_warning_enabled:document.getElementById("storageWarningEnabled").checked,storage_warning_bytes:Math.round(gb*1073741824)});showToast("存储提醒设置已保存");loadStorage()}catch(e){alert(e.message)}}
+async function previewCleanup(){
+  const query=new URLSearchParams(),project=val("cleanupProject"),before=val("cleanupBefore");if(project)query.set("project_id",project);if(before)query.set("before",before);
+  const response=await fetch("/api/cleanup/preview?"+query),data=await response.json();cleanupPreviewIds=data.ids||[];
+  const box=document.getElementById("cleanupPreview");box.innerHTML=`涉及 ${data.record_count} 条记录、${data.output_count} 张成品图，删除成品图预计释放 ${formatBytes(data.releasable_bytes)}。 ${data.record_count?'<button class="btn btn-danger" id="executeCleanupBtn" type="button">执行清理</button>':""}`;
+  const button=document.getElementById("executeCleanupBtn");if(button)button.onclick=executeCleanup;
+}
+async function executeCleanup(){
+  if(!cleanupPreviewIds.length)return;if(!confirm(`确定清理预估范围内的 ${cleanupPreviewIds.length} 条历史记录吗？`))return;
+  const deleteFiles=confirm("是否同时将对应成品图片移入 Windows 回收站？\n\n选择“取消”将只清除历史记录并保留图片。");
+  try{const data=await apiPost("/api/history/delete",{ids:cleanupPreviewIds,delete_files:deleteFiles});cleanupPreviewIds=[];showToast(`清理完成：${data.deleted} 条记录${deleteFiles?`，释放约 ${formatBytes(data.released_bytes)}`:"，图片已保留"}`);await loadStorage();await loadProjects(val("currentProject"));loadHistory(1);document.getElementById("cleanupPreview").textContent=""}catch(e){alert(e.message)}
+}
+async function cleanOrphans(){if(!confirm("确定清理无历史记录引用的参考图、Mask 和缩略图吗？文件将移入 Windows 回收站。"))return;try{const data=await apiPost("/api/storage/orphans",{});showToast(`已清理 ${data.file_count} 个无引用文件，释放约 ${formatBytes(data.bytes)}`);loadStorage()}catch(e){alert(e.message)}}
+function renderTaskList(tasks){
+  const box=document.getElementById("taskList");if(!tasks.length){box.innerHTML='<div class="history-empty">本次启动后还没有生成任务</div>';return}
+  box.innerHTML=tasks.map(task=>{const active=!["success","failed","timeout"].includes(task.status);return `<div class="task-card" data-id="${task.id}"><div class="task-line"><strong>${esc(phaseLabel(task))}</strong>${statusBadge(task.status)}</div><div class="hint truncate">${esc(task.prompt||"无 Prompt")}</div><div class="task-line hint"><span>已用时 ${Math.floor(task.elapsed||0)} 秒${task.estimated_remaining!=null?` · 预计还需约 ${Math.ceil(task.estimated_remaining)} 秒`:""}</span><span>${esc(formatHistoryTime(task.created_at))}</span></div>${active?'<div class="task-progress"><i></i></div>':""}${task.error?`<div class="danger hint">${esc(task.error.message||"任务失败")}</div>`:""}${task.history_id?'<button class="btn view-task-history" type="button" style="margin-top:7px">查看历史</button>':""}</div>`}).join("");
+  box.querySelectorAll(".view-task-history").forEach(button=>button.onclick=()=>{const id=button.closest(".task-card").dataset.id,task=tasks.find(item=>item.id===id);closeModal("tasksModal");openHistory();showHistoryDetail(task.history_id)});
+}
+
 async function generate(){
   if(generating)return;
   if(!val("prompt").trim()){alert("请输入 Prompt");return}
@@ -712,14 +882,50 @@ async function generate(){
   if(selected("resolution")==="custom"&&!validateCustomSize()){alert("自定义尺寸不合法，请按提示修改");return}
   generating=true;document.getElementById("genBtn").disabled=true;document.getElementById("regenBtn").disabled=true;
   const params=buildParams();const mode=getMode();
-  const body={mode,params,images:refImages.map(r=>r.dataUrl?{name:r.name,dataUrl:r.dataUrl}:{name:r.name,url:r.url}),mask:maskImage?(maskImage.dataUrl?{name:maskImage.name,dataUrl:maskImage.dataUrl}:{name:maskImage.name,url:maskImage.url}):null};
+  const body={mode,params,project_id:val("currentProject")||"uncategorized",images:refImages.map(r=>r.dataUrl?{name:r.name,dataUrl:r.dataUrl}:{name:r.name,url:r.url}),mask:maskImage?(maskImage.dataUrl?{name:maskImage.name,dataUrl:maskImage.dataUrl}:{name:maskImage.name,url:maskImage.url}):null};
   lastBody=body;updatePreview();
-  startTimer();
+  document.getElementById("resultArea").innerHTML='<div class="status ok"><span class="spinner"></span> 正在提交任务…</div>';
   try{
-    const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const r=await fetch("/api/tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     const d=await r.json();
-    if(d.ok){renderResults(d.images,d.elapsed,d.history_id)}else{showError(d.error,d.status)}
-  }catch(e){showError("网络错误: "+e.message)}finally{generating=false;document.getElementById("genBtn").disabled=false;document.getElementById("regenBtn").disabled=false}
+    if(!d.ok)throw new Error(typeof d.error==="string"?d.error:JSON.stringify(d.error));
+    foregroundTaskId=d.task.id;startTaskPolling();renderForegroundTask(d.task);
+  }catch(e){showError("提交失败: "+e.message);finishForegroundWait()}
+}
+
+function finishForegroundWait(){generating=false;document.getElementById("genBtn").disabled=false;document.getElementById("regenBtn").disabled=false;foregroundTaskId=null}
+function phaseLabel(task){
+  if(task.detached&&!["success","failed","timeout"].includes(task.status))return "后台处理中";
+  return ({queued:"等待中",uploading:"正在上传参考图",generating:"模型生成中",downloading:"正在下载结果",saving:"正在保存结果",success:"生成成功",failed:"生成失败",timeout:"请求超时"})[task.phase||task.status]||task.status;
+}
+function renderForegroundTask(task){
+  if(!task||["success","failed","timeout"].includes(task.status))return;
+  const estimate=task.estimated_remaining!=null?` · 预计还需约 ${Math.ceil(task.estimated_remaining)} 秒`:"";
+  document.getElementById("resultArea").innerHTML=`<div class="status ok"><span class="spinner"></span> ${esc(phaseLabel(task))} · 已用时 ${Math.floor(task.elapsed||0)} 秒${estimate} <button class="btn" id="stopWaitingBtn" type="button">停止等待</button><div class="hint">当前 API 不提供真实进度，因此不显示估算百分比。</div></div>`;
+  document.getElementById("stopWaitingBtn").onclick=stopWaiting;
+}
+async function stopWaiting(){
+  if(!foregroundTaskId)return;
+  const confirmed=confirm("请求已经提交。停止等待不代表服务商已取消生成，也不能保证停止计费。任务将在后台继续接收结果；如果随后成功返回，图片仍会自动保存到历史记录。\n\n选择“确定”确认停止等待，选择“取消”继续等待。");
+  if(!confirmed)return;
+  const taskId=foregroundTaskId;
+  await apiPost(`/api/tasks/${taskId}/detach`,{});
+  finishForegroundWait();
+  document.getElementById("resultArea").innerHTML='<div class="status ok">任务已转入后台处理。API 返回后仍会自动保存图片和历史记录，可在“任务”中查看。</div>';
+}
+function startTaskPolling(){if(taskPollTimer)return;pollTasks();taskPollTimer=setInterval(pollTasks,1500)}
+async function pollTasks(){
+  try{
+    const r=await fetch("/api/tasks"),d=await r.json();if(!d.ok)return;
+    document.getElementById("taskBadge").textContent=d.active?`(${d.active})`:"";renderTaskList(d.tasks);
+    for(const task of d.tasks){
+      const old=lastTaskStates.get(task.id);if(old&&!["success","failed","timeout"].includes(old)&&["success","failed","timeout"].includes(task.status)&&task.id!==foregroundTaskId){showToast(task.status==="success"?"后台任务已完成，图片已保存到历史。":`后台任务${task.status==="timeout"?"已超时":"失败"}：${(task.error&&task.error.message)||"请打开任务中心查看"}`);if(task.status==="success"){checkStorageWarning(true);loadProjects(val("currentProject"))}}lastTaskStates.set(task.id,task.status);
+    }
+    if(foregroundTaskId){
+      const detailResponse=await fetch("/api/tasks/"+foregroundTaskId),detail=await detailResponse.json();
+      if(detail.ok){const task=detail.task;if(task.status==="success"){renderResults(task.result.images,task.result.elapsed,task.result.history_id);finishForegroundWait();checkStorageWarning(true);loadProjects(val("currentProject"));loadHistory(historyPage)}else if(task.status==="failed"||task.status==="timeout"){const message=(task.error&&task.error.message)||phaseLabel(task);showError(message,task.status==="timeout"?504:null);finishForegroundWait();loadProjects(val("currentProject"));loadHistory(historyPage)}else renderForegroundTask(task)}
+    }
+  }catch(e){}
 }
 
 window.addEventListener("DOMContentLoaded",()=>{
@@ -731,21 +937,40 @@ window.addEventListener("DOMContentLoaded",()=>{
     const fmt=selected("fmt");document.getElementById("compWrap").classList.toggle("collapsed",fmt==="png");
   });
   radioGroup("qGroup",QUALS,"quality","auto");
-  loadConfig();
+  loadConfig().then(()=>checkStorageWarning(true));
+  startTaskPolling();
 
   document.getElementById("gearBtn").onclick=()=>document.getElementById("configCard").classList.toggle("collapsed");
   document.getElementById("saveCfgBtn").onclick=saveConfig;
   document.getElementById("browseBtn").onclick=pickFolder;
   document.getElementById("refreshModelsBtn").onclick=()=>fetchModels(false);
   document.getElementById("themeSelect").addEventListener("change",e=>saveTheme(e.target.value));
-  window.matchMedia("(prefers-color-scheme: light)").addEventListener("change",()=>{if(val("themeSelect")==="system")applyTheme("system")});
+  const themeMedia=window.matchMedia("(prefers-color-scheme: light)"),themeHandler=()=>{if(val("themeSelect")==="system")applyTheme("system")};
+  if(themeMedia.addEventListener)themeMedia.addEventListener("change",themeHandler);
+  else if(themeMedia.addListener)themeMedia.addListener(themeHandler);
   document.getElementById("historyBtn").onclick=openHistory;
   document.getElementById("historyCloseBtn").onclick=closeHistory;
   document.getElementById("historyBackdrop").onclick=closeHistory;
   document.getElementById("historyRefreshBtn").onclick=()=>loadHistory(1);
+  document.getElementById("historyFilterBtn").onclick=()=>loadHistory(1);
+  document.getElementById("historySelectAllBtn").onclick=()=>document.querySelectorAll("#historyGrid .history-check").forEach(checkbox=>{checkbox.checked=true;selectedHistory.add(checkbox.closest(".history-card").dataset.id)});
+  document.getElementById("historyMoveBtn").onclick=()=>moveSelectedHistory();
+  document.getElementById("historyDeleteBtn").onclick=()=>deleteSelectedHistory();
   document.getElementById("historyBackBtn").onclick=showHistoryList;
   document.getElementById("historyReuseBtn").onclick=reuseHistory;
-  document.addEventListener("keydown",e=>{if(e.key==="Escape")closeHistory()});
+  document.getElementById("manageProjectsBtn").onclick=()=>{renderProjectList();openModal("projectsModal")};
+  document.getElementById("createProjectBtn").onclick=createProject;
+  document.getElementById("currentProject").onchange=saveCurrentProject;
+  document.getElementById("tasksBtn").onclick=()=>openModal("tasksModal");
+  document.getElementById("storageBtn").onclick=()=>{openModal("storageModal");loadStorage()};
+  document.getElementById("saveStorageWarningBtn").onclick=saveStorageWarning;
+  document.getElementById("cleanupPreviewBtn").onclick=previewCleanup;
+  document.querySelectorAll(".cleanup-days").forEach(button=>button.onclick=()=>{const date=new Date();date.setDate(date.getDate()-Number(button.dataset.days));document.getElementById("cleanupBefore").value=date.toISOString().slice(0,10);previewCleanup()});
+  document.getElementById("cleanOrphansBtn").onclick=cleanOrphans;
+  document.querySelectorAll(".modal-close").forEach(button=>button.onclick=()=>closeModal(button));
+  document.querySelectorAll(".modal-backdrop").forEach(backdrop=>backdrop.onclick=e=>{if(e.target===backdrop)closeModal(backdrop)});
+  document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeHistory();document.querySelectorAll(".modal-backdrop.open").forEach(modal=>modal.classList.remove("open"))}});
+  window.addEventListener("beforeunload",e=>{if([...lastTaskStates.values()].some(status=>!["success","failed","timeout"].includes(status))){e.preventDefault();e.returnValue="仍有后台任务。关闭软件可能丢失返回结果，但不能停止远端计费。"}});
 
   const p=document.getElementById("prompt");
   p.addEventListener("input",()=>{document.getElementById("promptCount").textContent=p.value.length+" / 32000";updatePreview()});
