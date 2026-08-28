@@ -64,6 +64,9 @@ DEFAULT_CONFIG = {
     "edits_api_url": "",
     "edits_api_key": "",
     "model": "",
+    "api_profiles": [],
+    "generations_profile": 0,
+    "edits_profile": 0,
     "output_dir": "",
     "theme": "system",
     "current_project_id": "uncategorized",
@@ -72,8 +75,8 @@ DEFAULT_CONFIG = {
 }
 
 SIZES = [
-    ("1024x576", "1K 16:9"),
-    ("576x1024", "1K 9:16"),
+    ("1280x720", "1K 16:9"),
+    ("720x1280", "1K 9:16"),
     ("1024x1024", "1K 1:1"),
     ("1024x768", "1K 4:3"),
     ("768x1024", "1K 3:4"),
@@ -95,6 +98,8 @@ DEFAULT_PROJECT_ID = "uncategorized"
 MAX_ACTIVE_TASKS = 3
 TASKS = {}
 TASKS_LOCK = threading.RLock()
+_last_heartbeat = None
+HEARTBEAT_TIMEOUT = 10
 
 
 def load_config():
@@ -104,6 +109,29 @@ def load_config():
             cfg.update(json.load(f))
     except Exception:
         pass
+    if not cfg.get("api_profiles") and cfg.get("api_url"):
+        generation_profile = {
+            "name": "默认",
+            "url": cfg.get("api_url", ""),
+            "key": cfg.get("api_key", ""),
+            "model": cfg.get("model", ""),
+            "extra_params": {},
+        }
+        cfg["api_profiles"] = [generation_profile]
+        edits_url = cfg.get("edits_api_url", "") or ""
+        edits_key = cfg.get("edits_api_key", "") or ""
+        if (edits_url and edits_url != generation_profile["url"]) or edits_key:
+            cfg["api_profiles"].append({
+                "name": "图生图",
+                "url": edits_url or generation_profile["url"],
+                "key": edits_key or generation_profile["key"],
+                "model": generation_profile["model"],
+                "extra_params": {},
+            })
+            cfg["edits_profile"] = 1
+        else:
+            cfg["edits_profile"] = 0
+        cfg["generations_profile"] = 0
     return cfg
 
 
@@ -142,14 +170,120 @@ def normalize_api_url(value, label="API 地址", required=True):
 
 
 def resolve_endpoint(cfg, mode):
-    """返回指定模式使用的 (url, key)；图生图未单独配置时回退到文生图配置（地址与文生图相同，不转换 /edits）。"""
+    """返回指定模式使用的 (url, key)；从 api_profiles 中按 mode 选择对应的 profile。"""
+    profiles = cfg.get("api_profiles") or []
+    if not profiles:
+        if mode == "edits":
+            url = cfg.get("edits_api_url") or cfg.get("api_url", "")
+            key = cfg.get("edits_api_key") or cfg.get("api_key", "")
+        else:
+            url = cfg.get("api_url", "")
+            key = cfg.get("api_key", "")
+        return url, key
+    idx_key = "edits_profile" if mode == "edits" else "generations_profile"
+    idx = int(cfg.get(idx_key, 0))
+    if idx >= len(profiles) or idx < 0:
+        idx = 0
+    profile = profiles[idx]
+    url = profile.get("url", "")
+    key = profile.get("key", "")
     if mode == "edits":
-        url = cfg.get("edits_api_url") or cfg.get("api_url", "")
-        key = cfg.get("edits_api_key") or cfg.get("api_key", "")
-    else:
-        url = cfg.get("api_url", "")
-        key = cfg.get("api_key", "")
+        url = edits_url_from(url)
     return url, key
+
+
+def resolve_profile(cfg, mode):
+    """返回指定模式的 profile dict；无 profiles 时返回 None。"""
+    profiles = cfg.get("api_profiles") or []
+    if not profiles:
+        return None
+    idx_key = "edits_profile" if mode == "edits" else "generations_profile"
+    idx = int(cfg.get(idx_key, 0))
+    if idx >= len(profiles) or idx < 0:
+        idx = 0
+    return profiles[idx]
+
+
+def profile_extra_params(cfg, mode):
+    profile = resolve_profile(cfg, mode)
+    extras = profile.get("extra_params") if profile else None
+    return dict(extras) if isinstance(extras, dict) else {}
+
+
+def build_body_params(cfg, mode, params):
+    body_params = profile_extra_params(cfg, mode)
+    body_params["model"] = str(params.get("model") or "").strip()
+    if params.get("prompt") is not None:
+        body_params["prompt"] = params["prompt"]
+    if params.get("n"):
+        body_params["n"] = int(params["n"])
+    if params.get("size"):
+        body_params["size"] = params["size"]
+    output_format = params.get("output_format")
+    if output_format:
+        body_params["output_format"] = output_format
+        if output_format in ("jpeg", "webp") and params.get("output_compression") is not None:
+            body_params["output_compression"] = int(params["output_compression"])
+    if params.get("quality"):
+        body_params["quality"] = params["quality"]
+    if params.get("moderation"):
+        body_params["moderation"] = params["moderation"]
+    return body_params
+
+
+def multipart_fields(values):
+    fields = {}
+    for key, value in values.items():
+        if isinstance(value, bool):
+            fields[key] = "true" if value else "false"
+        elif isinstance(value, (dict, list)):
+            fields[key] = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+        else:
+            fields[key] = str(value)
+    return fields
+
+
+def parse_generation_response(response):
+    try:
+        return response.json()
+    except Exception:
+        events = []
+        for frame in response.text.replace("\r\n", "\n").split("\n\n"):
+            payload = "\n".join(line[5:].strip() for line in frame.splitlines() if line.startswith("data:"))
+            if not payload or payload == "[DONE]":
+                continue
+            try:
+                events.append(json.loads(payload))
+            except Exception:
+                continue
+        images = []
+        seen = set()
+        usage = None
+        for event in events:
+            if not isinstance(event, dict):
+                continue
+            usage = event.get("usage") or usage
+            candidates = [event.get("b64_json"), (event.get("data") or [{}])[0].get("b64_json") if isinstance(event.get("data"), list) else None, (event.get("item") or {}).get("result") if isinstance(event.get("item"), dict) else None]
+            for value in candidates:
+                if value and value not in seen:
+                    seen.add(value)
+                    images.append({"b64_json": value})
+        if images:
+            return {"data": images, "usage": usage}
+        raise ValueError("返回内容不是 JSON 或可识别的 SSE")
+
+
+def heartbeat_watchdog(server):
+    """Shut down the server if the browser has disconnected (no heartbeat)."""
+    global _last_heartbeat
+    import time as _time
+    while True:
+        _time.sleep(3)
+        if _last_heartbeat is not None:
+            if _time.time() - _last_heartbeat > HEARTBEAT_TIMEOUT:
+                server.shutdown()
+                picker_queue.put(None)
+                return
 
 
 def find_edge_executable():
@@ -933,22 +1067,7 @@ def perform_generation(payload, task_id=None):
     model = str(params.get("model") or "").strip()
     if not model:
         raise GenerationFailure("未选择模型，请先刷新模型列表并选择模型", http_status=400)
-    body_params = {"model": model}
-    if params.get("prompt") is not None:
-        body_params["prompt"] = params["prompt"]
-    if params.get("n"):
-        body_params["n"] = int(params["n"])
-    if params.get("size"):
-        body_params["size"] = params["size"]
-    output_format = params.get("output_format")
-    if output_format:
-        body_params["output_format"] = output_format
-        if output_format in ("jpeg", "webp") and params.get("output_compression") is not None:
-            body_params["output_compression"] = int(params["output_compression"])
-    if params.get("quality"):
-        body_params["quality"] = params["quality"]
-    if params.get("moderation"):
-        body_params["moderation"] = params["moderation"]
+    body_params = build_body_params(cfg, mode, params)
     _task_update(task_id, model=body_params.get("model"), size=body_params.get("size"),
                  estimated_total=_estimated_total_seconds(body_params.get("model"), body_params.get("size")))
 
@@ -996,7 +1115,7 @@ def perform_generation(payload, task_id=None):
     try:
         _task_update(task_id, status="generating", phase="generating")
         if mode == "edits":
-            response = requests.post(endpoint_url, headers=headers, data=body_params,
+            response = requests.post(endpoint_url, headers=headers, data=multipart_fields(body_params),
                                      files=files, timeout=REQUEST_TIMEOUT)
         else:
             request_headers = dict(headers)
@@ -1015,9 +1134,9 @@ def perform_generation(payload, task_id=None):
             response_error = response.text[:1000]
         fail_and_record("API 返回错误（HTTP %s）" % response.status_code, "failed", response.status_code, response_error)
     try:
-        data = response.json()
+        data = parse_generation_response(response)
     except Exception:
-        fail_and_record("API 返回内容不是 JSON", "failed", 502, response.text[:1000])
+        fail_and_record("API 返回内容不是 JSON 或可识别的 SSE", "failed", 502, response.text[:1000])
 
     _task_update(task_id, status="downloading", phase="downloading")
     results, history_outputs = [], []
@@ -1122,7 +1241,7 @@ def list_tasks():
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
-    server_version = "shengtu-tool/2.1.3"
+    server_version = "shengtu-tool/2.2.0"
 
     def log_message(self, *args):
         pass
@@ -1272,6 +1391,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/config":
             self._handle_config(payload)
+        elif path == "/api/heartbeat":
+            global _last_heartbeat
+            _last_heartbeat = __import__("time").time()
+            self._send_json({"ok": True})
+        elif path == "/api/shutdown":
+            self._send_json({"ok": True})
+            threading.Timer(0.5, lambda: os._exit(0)).start()
         elif path == "/api/projects":
             try:
                 project_id = create_project(payload.get("name"))
@@ -1339,13 +1465,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _handle_config(self, payload):
         cfg = load_config()
         try:
-            for k in DEFAULT_CONFIG:
+            for k in ("output_dir", "theme", "current_project_id", "storage_warning_enabled",
+                       "storage_warning_bytes"):
                 if k in payload and payload[k] is not None:
                     cfg[k] = payload[k]
-            if "api_url" in payload:
-                cfg["api_url"] = normalize_api_url(cfg.get("api_url"), "文生图 API 地址")
-            if "edits_api_url" in payload:
-                cfg["edits_api_url"] = normalize_api_url(cfg.get("edits_api_url"), "图生图 API 地址", required=False)
+            if "api_profiles" in payload:
+                profiles = payload["api_profiles"]
+                if isinstance(profiles, list):
+                    cleaned = []
+                    for p in profiles:
+                        if not isinstance(p, dict):
+                            continue
+                        url = normalize_api_url(p.get("url", ""), "API 地址")
+                        extra_params = p.get("extra_params") or {}
+                        if isinstance(extra_params, str):
+                            try:
+                                extra_params = json.loads(extra_params)
+                            except json.JSONDecodeError as exc:
+                                raise ValueError("Profile 额外参数必须是合法 JSON") from exc
+                        if not isinstance(extra_params, dict):
+                            raise ValueError("Profile 额外参数必须是 JSON 对象")
+                        cleaned.append({
+                            "name": str(p.get("name", "")).strip() or "未命名",
+                            "url": url,
+                            "key": str(p.get("key", "")).strip(),
+                            "model": str(p.get("model", "")).strip(),
+                            "extra_params": extra_params,
+                        })
+                    cfg["api_profiles"] = cleaned
+                    if cfg["generations_profile"] >= len(cleaned):
+                        cfg["generations_profile"] = 0
+                    if cfg["edits_profile"] >= len(cleaned):
+                        cfg["edits_profile"] = 0
+            for k in ("generations_profile", "edits_profile"):
+                if k in payload and payload[k] is not None:
+                    try:
+                        cfg[k] = max(0, int(payload[k]))
+                    except (ValueError, TypeError):
+                        cfg[k] = 0
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
@@ -1354,15 +1511,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _handle_models(self):
         cfg = load_config()
-        if not cfg.get("api_key"):
+        profile = resolve_profile(cfg, "generations")
+        if profile:
+            api_url = profile.get("url", "")
+            api_key = profile.get("key", "")
+        else:
+            api_url = cfg.get("api_url", "")
+            api_key = cfg.get("api_key", "")
+        if not api_key:
             self._send_json({"ok": False, "error": "未配置 API Key"}, 400)
             return
         try:
-            url = models_url_from(normalize_api_url(cfg.get("api_url"), "文生图 API 地址"))
+            url = models_url_from(normalize_api_url(api_url, "API 地址"))
         except ValueError as exc:
             self._send_json({"ok": False, "error": str(exc)}, 400)
             return
-        headers = {"Authorization": "Bearer " + cfg["api_key"]}
+        headers = {"Authorization": "Bearer " + api_key}
         try:
             resp = requests.get(url, headers=headers, timeout=30)
         except Exception as e:
@@ -1417,22 +1581,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not model:
             self._send_json({"ok": False, "error": "未选择模型，请先刷新模型列表并选择模型"}, 400)
             return
-        body_params = {"model": model}
-        if params.get("prompt") is not None:
-            body_params["prompt"] = params["prompt"]
-        if params.get("n"):
-            body_params["n"] = int(params["n"])
-        if params.get("size"):
-            body_params["size"] = params["size"]
-        of = params.get("output_format")
-        if of:
-            body_params["output_format"] = of
-            if of in ("jpeg", "webp") and params.get("output_compression") is not None:
-                body_params["output_compression"] = int(params["output_compression"])
-        if params.get("quality"):
-            body_params["quality"] = params["quality"]
-        if params.get("moderation"):
-            body_params["moderation"] = params["moderation"]
+        body_params = build_body_params(cfg, mode, params)
 
         headers = {"Authorization": "Bearer " + endpoint_key}
         out_dir = cfg.get("output_dir") or HISTORY_DIR_DEFAULT
@@ -1462,7 +1611,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not files:
                     self._send_json({"ok": False, "error": "图生图需要至少一张参考图"}, 400)
                     return
-                resp = requests.post(url, headers=headers, data=body_params, files=files, timeout=REQUEST_TIMEOUT)
+                resp = requests.post(url, headers=headers, data=multipart_fields(body_params), files=files, timeout=REQUEST_TIMEOUT)
             else:
                 url = endpoint_url
                 headers["Content-Type"] = "application/json"
@@ -1485,9 +1634,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         try:
-            data = resp.json()
+            data = parse_generation_response(resp)
         except Exception:
-            self._send_json({"ok": False, "error": "返回非 JSON", "body": resp.text[:1000], "elapsed": elapsed}, 502)
+            self._send_json({"ok": False, "error": "返回非 JSON 或不可识别的 SSE", "body": resp.text[:1000], "elapsed": elapsed}, 502)
             return
 
         results = []
@@ -1615,8 +1764,9 @@ def main():
     server = ThreadingServer(("127.0.0.1", port), Handler)
     st = threading.Thread(target=server.serve_forever, daemon=True)
     st.start()
+    threading.Thread(target=heartbeat_watchdog, args=(server,), daemon=True).start()
     if not os.environ.get("NO_BROWSER"):
-        threading.Timer(0.8, lambda: launch_app_window(url + "?v=2.1.3")).start()
+        threading.Timer(0.8, lambda: launch_app_window(url + "?v=2.2.0")).start()
     try:
         run_picker_on_main()
     except KeyboardInterrupt:
