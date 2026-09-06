@@ -99,7 +99,7 @@ MAX_ACTIVE_TASKS = 3
 TASKS = {}
 TASKS_LOCK = threading.RLock()
 _last_heartbeat = None
-HEARTBEAT_TIMEOUT = 10
+HEARTBEAT_TIMEOUT = 30
 
 
 def load_config():
@@ -277,10 +277,11 @@ def heartbeat_watchdog(server):
     """Shut down the server if the browser has disconnected (no heartbeat)."""
     global _last_heartbeat
     import time as _time
+    _last_heartbeat = _time.monotonic()
     while True:
         _time.sleep(3)
         if _last_heartbeat is not None:
-            if _time.time() - _last_heartbeat > HEARTBEAT_TIMEOUT:
+            if _time.monotonic() - _last_heartbeat > HEARTBEAT_TIMEOUT and _active_task_count() == 0:
                 server.shutdown()
                 picker_queue.put(None)
                 return
