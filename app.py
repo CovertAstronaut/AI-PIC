@@ -98,8 +98,6 @@ DEFAULT_PROJECT_ID = "uncategorized"
 MAX_ACTIVE_TASKS = 3
 TASKS = {}
 TASKS_LOCK = threading.RLock()
-_last_heartbeat = None
-HEARTBEAT_TIMEOUT = 30
 
 
 def load_config():
@@ -271,20 +269,6 @@ def parse_generation_response(response):
         if images:
             return {"data": images, "usage": usage}
         raise ValueError("返回内容不是 JSON 或可识别的 SSE")
-
-
-def heartbeat_watchdog(server):
-    """Shut down the server if the browser has disconnected (no heartbeat)."""
-    global _last_heartbeat
-    import time as _time
-    _last_heartbeat = _time.monotonic()
-    while True:
-        _time.sleep(3)
-        if _last_heartbeat is not None:
-            if _time.monotonic() - _last_heartbeat > HEARTBEAT_TIMEOUT and _active_task_count() == 0:
-                server.shutdown()
-                picker_queue.put(None)
-                return
 
 
 def find_edge_executable():
@@ -1392,10 +1376,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/config":
             self._handle_config(payload)
-        elif path == "/api/heartbeat":
-            global _last_heartbeat
-            _last_heartbeat = __import__("time").time()
-            self._send_json({"ok": True})
         elif path == "/api/shutdown":
             self._send_json({"ok": True})
             threading.Timer(0.5, lambda: os._exit(0)).start()
@@ -1765,7 +1745,6 @@ def main():
     server = ThreadingServer(("127.0.0.1", port), Handler)
     st = threading.Thread(target=server.serve_forever, daemon=True)
     st.start()
-    threading.Thread(target=heartbeat_watchdog, args=(server,), daemon=True).start()
     if not os.environ.get("NO_BROWSER"):
         threading.Timer(0.8, lambda: launch_app_window(url + "?v=2.2.0")).start()
     try:

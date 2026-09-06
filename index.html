@@ -281,7 +281,7 @@ pre.preview-dirty{border-color:var(--accent);outline:none;white-space:pre-wrap;w
   <main class="main">
     <div class="topbar">
       <div class="tb-group"><span class="tb-label">项目</span><input type="hidden" id="currentProject" value="uncategorized"><button class="pill-btn" id="projectPill" type="button" title="切换 / 管理项目"><span class="pv" id="projectPillLabel">未分类</span><span class="pc">▾</span></button><button class="btn btn-ghost tb-manage" id="manageProjectsBtn" type="button" title="管理项目">管理</button></div>
-      <div class="tb-group tb-right"><span class="mode-badge" id="modeSub">文生图模式</span><span class="tb-label">模型</span><input type="hidden" id="model" value=""><button class="pill-btn" id="modelPill" type="button" title="选择模型"><span class="pv" id="modelPillLabel">请选择模型</span><span class="pc">▾</span></button><button class="icon-btn" id="refreshModelsBtn" type="button" title="刷新模型" aria-label="刷新模型">⟳</button><button class="icon-btn" id="gearBtn" type="button" title="API 配置"><span class="gear">⚙</span></button></div>
+      <div class="tb-group tb-right"><span class="mode-badge" id="modeSub">文生图模式</span><span class="tb-label">模型</span><input type="hidden" id="model" value=""><button class="pill-btn" id="modelPill" type="button" title="选择模型"><span class="pv" id="modelPillLabel">请选择模型</span><span class="pc">▾</span></button><button class="icon-btn" id="refreshModelsBtn" type="button" title="刷新模型" aria-label="刷新模型">⟳</button><button class="icon-btn" id="gearBtn" type="button" title="API 配置"><span class="gear">⚙</span></button><button class="icon-btn" id="exitBtn" type="button" title="退出程序" aria-label="退出程序">×</button></div>
     </div>
     <div class="content">
       <div class="sheet-backdrop" id="configBackdrop"></div>
@@ -1194,11 +1194,13 @@ window.addEventListener("DOMContentLoaded",()=>{
   radioGroup("qGroup",QUALS,"quality","auto");
   loadConfig().then(()=>checkStorageWarning(true));
   startTaskPolling();
-  const sendHeartbeat=()=>{fetch("/api/heartbeat",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).catch(()=>{})};
-  sendHeartbeat();setInterval(sendHeartbeat,3000);
   window.addEventListener("beforeunload",()=>{navigator.sendBeacon("/api/shutdown",new Blob(["{}"],{type:"application/json"}))});
 
   document.getElementById("gearBtn").onclick=openConfigSheet;
+  document.getElementById("exitBtn").onclick=()=>{
+    const hasActiveTasks=[...lastTaskStates.values()].some(status=>!["success","failed","timeout"].includes(status));
+    if(!hasActiveTasks||confirm("仍有任务正在处理。确定要退出程序吗？")){navigator.sendBeacon("/api/shutdown",new Blob(["{}"],{type:"application/json"}));window.close()}
+  };
   document.getElementById("saveCfgBtn").onclick=saveConfig;
   document.getElementById("browseBtn").onclick=pickFolder;
   document.getElementById("addProfileBtn").onclick=()=>showProfileForm(-1);
